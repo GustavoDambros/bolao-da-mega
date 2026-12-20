@@ -1,0 +1,26 @@
+{
+  // Configuração usada só pelos testes locais (tests/roda.sh). Nada aqui é real.
+  "name": "bolao-teste",
+  "main": "../src/index.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "bolao", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "vars": {
+    "ADMIN_SENHA": "senha-teste-123",
+    "ASAAS_API_KEY": "test-key",
+    "ASAAS_URL": "http://127.0.0.1:9911",
+    "SITE_URL": "http://127.0.0.1:8787",
+    "PIX_CHAVE": "+5511999990000",
+    "PIX_NOME": "Olga Prado",
+    "PIX_CIDADE": "Sao Paulo",
+    "WHATSAPP": "5511999990000",
+    "TITULO": "Bolão de teste",
+    "SORTEIO_EM": "2030-01-01T11:00:00-03:00",
+    "SORTEIO_TXT": "1º de janeiro, às 11h",
+    "PREMIO": "1000000000",
+    "PREMIO_TXT": "R$ 1 bilhão",
+    "PRECO_APOSTA": "6",
+    "SETORES": "Desenvolvimento,RH,Suporte,Fiscal/Contábil,Financeiro,Compras,Marketing,Outros"
+  }
+}

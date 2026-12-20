@@ -1,0 +1,22 @@
+{
+  "name": "bolao-da-mega",
+  "version": "1.0.0",
+  "description": "Site de bolão da Mega-Sena com cotas, Pix e painel do organizador, em Cloudflare Workers + D1",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute bolao --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute bolao --remote --file=schema.sql",
+    "test": "bash tests/roda.sh",
+    "icones": "node tools/gera-icones.cjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "dependencies": {
+    "qrcode-generator": "^1.4.4"
+  }
+}

@@ -1,0 +1,6 @@
+node_modules
+.wrangler
+.dev.vars
+# sua configuração (domínio, chave Pix, id do banco) fica fora do repositório
+wrangler.jsonc
+tools/icones.json

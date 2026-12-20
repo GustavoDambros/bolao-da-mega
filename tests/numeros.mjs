@@ -1,0 +1,53 @@
+// Roda com: bash tests/roda.sh numeros   (sobe o Asaas simulado e o wrangler dev com banco novo)
+const W = 'http://127.0.0.1:8787', M = 'http://127.0.0.1:9911', S = { 'x-senha': 'senha-teste-123', 'content-type': 'application/json' };
+let falhas = 0;
+const ok = (c, n, extra) => { console.log((c ? 'ok   ' : 'FALHA') + ' ' + n + (c ? '' : ' -> ' + JSON.stringify(extra))); if (!c) falhas++; };
+const j = async (u, o) => { const r = await fetch(u, o); return { s: r.status, d: await r.json().catch(() => ({})) }; };
+const post = (u, b, h = { 'content-type': 'application/json' }) => j(u, { method: 'POST', headers: h, body: JSON.stringify(b) });
+const adm = (p, b) => (b === undefined ? j(W + p, { headers: S }) : post(W + p, b, S));
+const eu = (t) => j(W + '/api/eu?t=' + t).then((r) => r.d);
+const est = async () => (await adm('/api/admin/estado')).d;
+const de = (e, n) => e.participantes.find((x) => x.nome.startsWith(n));
+const numsDe = async (n) => de(await est(), n).numeros.join(',');
+
+let e = await est();
+ok(e.participantes[0].nome.startsWith('Olga') && e.participantes[0].organizador, 'painel: organizador em primeiro', e.participantes.map((x) => x.nome));
+let pub = (await j(W + '/api/estado')).d;
+ok(pub.participantes[0].organizador === true && pub.participantes[0].nome === 'Olga Prado' && pub.participantes.filter((x) => x.organizador).length === 1, 'lista pública: organizador em primeiro e marcado', pub.participantes);
+const tk = Object.fromEntries(e.participantes.map((x) => [x.nome.split(' ')[0], x.token]));
+ok((await eu(tk.Olga)).numeros.length === 0, 'antes de fechar ninguém tem número');
+await adm('/api/admin/asaas/conectar', { email: 't@example.com' });
+await adm('/api/admin/plano', { dezenas: 6, jogos: 10 });
+ok(await numsDe('Olga') === '1,2,3', 'ao fechar, organizador fica com 1, 2 e 3', await numsDe('Olga'));
+let g = await eu(tk.Olga); ok(g.numeros.join() === '1,2,3' && g.organizador && !g.pago, 'organizador vê seus números mesmo sem pagar', g.numeros);
+ok((await eu(tk.Ana)).numeros.length === 0, 'quem não pagou não tem número');
+// Bia paga pelo Asaas
+let b = await eu(tk.Bia); const qrB = b.pix.match(/QR\d+/)[0];
+let r = await post(M + '/_pay', { qrId: qrB, notify: true }); ok(r.d.hook === 200, 'webhook ok');
+b = await eu(tk.Bia); ok(b.pago && b.numeros.join() === '4', 'Bia pagou primeiro: cota 4', b.numeros);
+await adm('/api/admin/pago', { id: de(e, 'Ana').id, pago: true });
+ok(await numsDe('Ana') === '5,6', 'Ana marcada à mão: cotas 5 e 6', await numsDe('Ana'));
+await adm('/api/admin/pago', { id: de(e, 'Ana').id, pago: false });
+ok(await numsDe('Ana') === '', 'desmarcou: devolve os números');
+await adm('/api/admin/pago', { id: de(e, 'Caio').id, pago: true });
+ok(await numsDe('Caio') === '5,6', 'Caio paga depois: pega 5 e 6', await numsDe('Caio'));
+await adm('/api/admin/pago', { id: de(e, 'Ana').id, pago: true });
+ok(await numsDe('Ana') === '7,8', 'Ana paga de novo: 7 e 8', await numsDe('Ana'));
+await adm('/api/admin/cotas', { id: de(e, 'Caio').id, cotas: 1 });
+ok(await numsDe('Caio') === '5', 'Caio reduz para 1 cota: fica só com a 5', await numsDe('Caio'));
+await adm('/api/admin/cotas', { id: de(e, 'Olga').id, cotas: 4 });
+ok(await numsDe('Olga') === '1,2,3,6', 'organizador aumenta: pega o menor livre (6)', await numsDe('Olga'));
+await post(M + '/_refund', { payId: r.d.id });
+b = await eu(tk.Bia); ok(!b.pago && b.numeros.length === 0, 'estorno: Bia perde o número', b.numeros);
+await adm('/api/admin/pago', { id: de(e, 'Olga').id, pago: true }); await adm('/api/admin/pago', { id: de(e, 'Olga').id, pago: false });
+ok(await numsDe('Olga') === '1,2,3,6', 'organizador mantém os números mesmo desmarcado', await numsDe('Olga'));
+await adm('/api/admin/remover', { id: de(e, 'Ana').id });
+e = await est(); const todos = e.participantes.flatMap((x) => x.numeros); ok(new Set(todos).size === todos.length && !todos.includes(7), 'remoção libera os números; nenhum repetido', todos);
+// concorrência: dois pagamentos ao mesmo tempo
+const [x1, x2] = await Promise.all([adm('/api/admin/incluir', { nome: 'Davi Um', cotas: 2 }), adm('/api/admin/incluir', { nome: 'Eva Dois', cotas: 2 })]);
+e = await est();
+await Promise.all([adm('/api/admin/pago', { id: de(e, 'Davi').id, pago: true }), adm('/api/admin/pago', { id: de(e, 'Eva').id, pago: true }), adm('/api/admin/pago', { id: de(e, 'Bia').id, pago: true })]);
+e = await est(); const t2 = e.participantes.flatMap((x) => x.numeros);
+ok(new Set(t2).size === t2.length && de(e, 'Davi').numeros.length === 2 && de(e, 'Eva').numeros.length === 2 && de(e, 'Bia').numeros.length === 1, 'pagamentos simultâneos: sem número repetido e todos completos', e.participantes.map((x) => [x.nome, x.numeros]));
+console.log(falhas ? falhas + ' FALHA(S)' : 'TUDO OK', JSON.stringify(e.participantes.map((x) => [x.nome.split(' ')[0], x.numeros.join(' ')])));
+process.exit(falhas ? 1 : 0);

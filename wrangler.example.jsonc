@@ -1,0 +1,53 @@
+{
+  // Copie este arquivo para wrangler.jsonc e preencha com os seus dados.
+  // O wrangler.jsonc fica fora do repositório (.gitignore).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bolao",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // Endereço do site. O domínio precisa estar na sua conta Cloudflare.
+  // Sem esta parte o site fica em https://bolao.<sua-conta>.workers.dev
+  "routes": [
+    { "pattern": "bolao.exemplo.com.br", "custom_domain": true }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bolao",
+      // o id que aparece em: npx wrangler d1 create bolao
+      "database_id": "COLE-AQUI-O-ID-DO-BANCO"
+    }
+  ],
+  "vars": {
+    // Pix do organizador (usado enquanto o Asaas não está ligado)
+    "PIX_CHAVE": "+5511999990000",
+    "PIX_NOME": "Nome de quem recebe",
+    "PIX_CIDADE": "Sao Paulo",
+    // WhatsApp do organizador, só números, com 55 e DDD
+    "WHATSAPP": "5511999990000",
+    "SITE_URL": "https://bolao.exemplo.com.br",
+
+    // O bolão: nome, sorteio e prêmio que aparecem no site. Só TITULO é necessário; o resto é opcional.
+    "TITULO": "Bolão da Mega da Virada",
+    "SORTEIO_EM": "2027-12-31T22:00:00-03:00",
+    "SORTEIO_TXT": "31 de dezembro, às 22h",
+    "APOSTAS_ATE_TXT": "20h de 31/12",
+    "PREMIO": "600000000",
+    "PREMIO_TXT": "R$ 600 milhões",
+    "PREMIO_NOTA": "que não acumula",
+    "NOTA_RODAPE": "",
+    // Preço da aposta simples (6 dezenas), em reais
+    "PRECO_APOSTA": "6",
+
+    // Grupos para a pessoa escolher (separados por vírgula). Sem SETORES o campo não aparece.
+    "SETORES": "Financeiro,RH,Vendas,Outros",
+    "SETOR_ROTULO": "Setor na empresa",
+    "SETOR_FORA": "Não sou da empresa",
+
+    // API do Asaas (produção). Para testar no sandbox: https://api-sandbox.asaas.com/v3
+    "ASAAS_URL": "https://api.asaas.com/v3"
+  }
+  // Secrets (criados com "wrangler secret put" ou no painel da Cloudflare, nunca neste arquivo):
+  //   ADMIN_SENHA    senha do painel /admin (mínimo 8 caracteres)
+  //   ASAAS_API_KEY  chave de API do Asaas (opcional); com ela o Pix é gerado e confirmado pelo Asaas
+}
