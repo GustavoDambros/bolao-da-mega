@@ -36,6 +36,7 @@ http.createServer(async (req, res) => {
   if (!req.headers['user-agent']) return send(res, 400, { errors: [{ description: 'sem user-agent' }] });
   if (p === '/pix/addressKeys' && m === 'GET') return send(res, 200, { data: [{ id: 'k1', key: 'mock-evp-key', type: 'EVP', status: 'ACTIVE' }] });
   if (p === '/pix/qrCodes/static' && m === 'POST') {
+    if (st.cfg.travar) return; // Asaas fora do ar: nunca responde
     if (b.addressKey !== 'mock-evp-key' || !(b.value > 0)) return send(res, 400, { errors: [{ description: 'qr invalido' }] });
     const id = 'QR' + (++st.n); st.qrs[id] = { ...b, id, deleted: false };
     return send(res, 200, { id, encodedImage: 'BASE64', payload: '00020126MOCK' + id + 'V' + b.value.toFixed(2) + '6304ABCD', allowsMultiplePayments: b.allowsMultiplePayments });

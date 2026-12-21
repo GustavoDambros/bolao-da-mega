@@ -123,6 +123,8 @@ Por baixo:
 - Se o aviso não chegar, a página do participante consulta o Asaas de tempos em tempos e o painel tem o botão "Conferir pagamentos agora".
 - "Marcar pago" à mão continua valendo e nunca é desfeito pelo Asaas.
 - Estorno parcial: o site soma os itens de `refunds` da cobrança (menos os cancelados) e considera o recebido menos o devolvido. Se o que sobrou ainda cobre o valor devido, a pessoa continua paga e com os mesmos números de cota. Útil quando o valor da cota cai depois que parte do grupo já pagou.
+- Aumento do valor da cota: quem já pagou o valor antigo continua pago e com os mesmos números; só um estorno tira o pago. Quem ainda não pagou passa a ver o Pix com o valor novo.
+- Se o Asaas não responde em 10 segundos, o link da pessoa mostra um aviso em vez de ficar carregando, e o aviso de pagamento é reenviado pelo Asaas depois.
 - Devolução pelo painel: quando alguém pagou mais do que deve (por exemplo, a cota caiu de R$ 50 para R$ 49), a linha da pessoa ganha o botão "Devolver", que pede ao Asaas o estorno só da diferença (`POST /v3/payments/{id}/refund`). O servidor reserva o valor antes de chamar o Asaas, então dois cliques não viram duas devoluções.
 - Tarifas dependem da sua conta no Asaas. O painel mostra o valor líquido e a tarifa de cada pagamento.
 

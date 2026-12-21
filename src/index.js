@@ -209,6 +209,7 @@ const asaasAtivo = (env) => !!env.ASAAS_API_KEY;
 async function asaas(env, metodo, caminho, corpo) {
   const r = await fetch((env.ASAAS_URL || 'https://api.asaas.com/v3') + caminho, {
     method: metodo,
+    signal: AbortSignal.timeout(10000), // Asaas fora do ar ou lento: desiste em 10 s em vez de travar a página
     headers: { access_token: env.ASAAS_API_KEY, 'user-agent': 'bolao-mega-virada/1.0', ...(corpo ? { 'content-type': 'application/json' } : {}) },
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
@@ -251,14 +252,15 @@ async function cobrancaDe(env, part, valor) {
 const apagarQr = (env, id) => asaas(env, 'DELETE', '/pix/qrCodes/static/' + encodeURIComponent(id)).catch((e) => console.error('apagar QR', e.message));
 // Marca (ou desmarca, em caso de estorno) o pago de quem foi confirmado pelo Asaas. Quem o organizador marcou à mão não é alterado.
 // Vale o recebido menos o devolvido: um estorno parcial que ainda cobre o devido não tira o pago nem o número da cota.
-async function recalcular(env, pid) {
+// Só tira o pago quando saiu dinheiro (estorno ou cobrança apagada). Se o valor da cota sobe depois, quem já pagou continua pago.
+async function recalcular(env, pid, saiuDinheiro = false) {
   const p = await env.DB.prepare('SELECT * FROM participantes WHERE id=?').bind(pid).first();
   if (!p) return;
   const devido = Math.round(valorDe(p.cotas, await lerEstado(env)) * 100);
   const s = await env.DB.prepare("SELECT COALESCE(SUM(MAX(valor_centavos-estornado_centavos,0)),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(pid).first();
   const recebido = Number(s.t);
   if (!p.pago && devido > 0 && recebido >= devido) await env.DB.prepare("UPDATE participantes SET pago=1, pago_em=?, pago_via='asaas' WHERE id=?").bind(agora(), pid).run();
-  else if (p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL WHERE id=?').bind(pid).run();
+  else if (saiuDinheiro && p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL WHERE id=?').bind(pid).run();
   else return;
   await ajustarNumeros(env, pid);
 }
@@ -268,7 +270,8 @@ async function registrarPagamento(env, pay, cob) {
   if (!cob && pay.pixQrCodeId) cob = await env.DB.prepare('SELECT * FROM cobrancas WHERE qr_id=?').bind(String(pay.pixQrCodeId)).first();
   if (!cob || !pay.id) return false; // cobrança de outra coisa na mesma conta Asaas
   // devolução pedida pelo painel: deixa de ser "pedido" quando o Asaas passa a mostrá-la na lista de estornos
-  const pedidoAnt = Number((await env.DB.prepare('SELECT pedido_centavos FROM pagamentos WHERE payment_id=?').bind(String(pay.id)).first())?.pedido_centavos || 0);
+  const ant = await env.DB.prepare('SELECT valor_centavos,estornado_centavos,status,pedido_centavos FROM pagamentos WHERE payment_id=?').bind(String(pay.id)).first();
+  const pedidoAnt = Number(ant?.pedido_centavos || 0);
   const visto = resumoPagamento(pay);
   const pedido = pedidoAnt && visto.itens > 0 && visto.noAsaas >= pedidoAnt ? 0 : pedidoAnt;
   const { valor, estornado, status } = resumoPagamento(pay, pedido);
@@ -283,7 +286,10 @@ async function registrarPagamento(env, pay, cob) {
       recibo_url=COALESCE(excluded.recibo_url, pagamentos.recibo_url),
       liquido_centavos=CASE WHEN excluded.estornado_centavos>0 THEN COALESCE(pagamentos.liquido_centavos, excluded.liquido_centavos) ELSE COALESCE(excluded.liquido_centavos, pagamentos.liquido_centavos) END`)
     .bind(String(pay.id), cob.qr_id, cob.participante_id, valor, status, agora(), reciboOk(pay.transactionReceiptUrl), Number(pay.netValue) > 0 ? Math.round(Number(pay.netValue) * 100) : null, estornado, pedido, pedidoAnt, pedidoAnt).run();
-  await recalcular(env, cob.participante_id);
+  // quanto deste pagamento contava antes e quanto conta agora: se diminuiu, saiu dinheiro e o pago pode cair
+  const contava = ant && PAGOS.includes(ant.status) ? Math.max(ant.valor_centavos - ant.estornado_centavos, 0) : 0;
+  const conta = PAGOS.includes(status) ? Math.max((estornado > 0 && ant ? Math.max(ant.valor_centavos, valor) : valor) - estornado, 0) : 0;
+  await recalcular(env, cob.participante_id, conta < contava);
   return true;
 }
 // Reserva para o caso de o aviso (webhook) do Asaas não chegar: pergunta ao Asaas se o QR já foi pago.
