@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS participantes (
   pago INTEGER NOT NULL DEFAULT 0,
   pago_em INTEGER,
   pago_via TEXT,
+  pago_centavos INTEGER,
   manual INTEGER NOT NULL DEFAULT 0,
   organizador INTEGER NOT NULL DEFAULT 0,
   entregue_em INTEGER,

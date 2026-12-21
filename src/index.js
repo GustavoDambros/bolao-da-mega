@@ -101,6 +101,9 @@ async function totalCotas(env, excetoId = '') {
   return { t: Number(r.t), n: Number(r.n) };
 }
 const valorDe = (cotas, est) => (est.fase === 'pagamento' ? Math.round(cotas * est.valorCota * 100) / 100 : 0);
+// Quanto a pessoa realmente pagou, em centavos. Pelo Asaas: o que entrou, menos o devolvido. Marcada à mão: o valor anotado
+// na hora (pago_centavos); sem anotação, o valor da cota de hoje. Assim, se a cota muda depois, quem pagou R$ 49 continua em R$ 49.
+const pagoCent = (p, asaasCent, est) => (p.pago_via === 'asaas' ? Number(asaasCent || 0) : p.pago_centavos ?? Math.round(valorDe(p.cotas, est) * 100));
 async function lerCfg(env, k) {
   const r = await env.DB.prepare('SELECT v FROM config WHERE k=?').bind(k).first();
   return r ? JSON.parse(r.v) : null;
@@ -259,8 +262,8 @@ async function recalcular(env, pid, saiuDinheiro = false) {
   const devido = Math.round(valorDe(p.cotas, await lerEstado(env)) * 100);
   const s = await env.DB.prepare("SELECT COALESCE(SUM(MAX(valor_centavos-estornado_centavos,0)),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(pid).first();
   const recebido = Number(s.t);
-  if (!p.pago && devido > 0 && recebido >= devido) await env.DB.prepare("UPDATE participantes SET pago=1, pago_em=?, pago_via='asaas' WHERE id=?").bind(agora(), pid).run();
-  else if (saiuDinheiro && p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL WHERE id=?').bind(pid).run();
+  if (!p.pago && devido > 0 && recebido >= devido) await env.DB.prepare("UPDATE participantes SET pago=1, pago_em=?, pago_via='asaas', pago_centavos=NULL WHERE id=?").bind(agora(), pid).run();
+  else if (saiuDinheiro && p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL, pago_centavos=NULL WHERE id=?').bind(pid).run();
   else return;
   await ajustarNumeros(env, pid);
 }
@@ -437,9 +440,11 @@ async function api(req, env, url, ctx) {
       }
     }
     const comp = await env.DB.prepare('SELECT em FROM comprovantes WHERE participante_id=?').bind(r.id).first();
+    // para quem já pagou, o valor mostrado é o que a pessoa pagou, não o valor de hoje da cota
+    const jaPago = r.pago ? pagoCent(r, r.pago_via === 'asaas' ? (await env.DB.prepare("SELECT COALESCE(SUM(MAX(valor_centavos-estornado_centavos,0)),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(r.id).first()).t : 0, est) / 100 : null;
     return json({
       nome: r.nome, cotas: r.cotas, pago: !!r.pago, comprovanteEm: comp?.em || null, setor: r.setor || '',
-      fase: est.fase, plano: est.plano, valorCota: est.fase === 'pagamento' ? est.valorCota : 0, valor,
+      fase: est.fase, plano: est.plano, valorCota: est.fase === 'pagamento' ? est.valorCota : 0, valor: jaPago === null ? valor : jaPago,
       pix: codigo, pixErro, auto, pagoVia: r.pago ? r.pago_via || 'manual' : null, liberado, pixFechado: semPix,
       organizador: !!r.organizador, numeros: await numerosDe(env, r.id), pagoEm: r.pago ? r.pago_em : null, entregueEm: r.entregue_em || null,
       recibos: await idsRecibos(env), reciboAsaas,
@@ -519,7 +524,7 @@ async function api(req, env, url, ctx) {
     const est = await lerEstado(env);
 
     if (p === '/api/admin/estado' && m === 'GET') {
-      const { results } = await env.DB.prepare("SELECT p.id,p.token,p.nome,p.telefone,p.cotas,p.pago,p.pago_em,p.pago_via,p.manual,p.organizador,p.entregue_em,p.setor,p.indicado_por,p.acesso_tel_em,p.pix_liberado,p.criado_em,c.em AS comp_em,(SELECT COALESCE(SUM(MAX(g.valor_centavos-g.estornado_centavos,0)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS asaas_cent,(SELECT COALESCE(SUM(MIN(g.estornado_centavos,g.valor_centavos)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS estornado_cent,(SELECT COALESCE(SUM(g.valor_centavos-g.liquido_centavos),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.liquido_centavos IS NOT NULL) AS tarifa_cent,(SELECT g.recibo_url FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.recibo_url IS NOT NULL ORDER BY g.em DESC LIMIT 1) AS recibo_asaas FROM participantes p LEFT JOIN comprovantes c ON c.participante_id=p.id ORDER BY p.organizador DESC, p.cotas DESC, p.nome COLLATE NOCASE").all();
+      const { results } = await env.DB.prepare("SELECT p.id,p.token,p.nome,p.telefone,p.cotas,p.pago,p.pago_em,p.pago_via,p.pago_centavos,p.manual,p.organizador,p.entregue_em,p.setor,p.indicado_por,p.acesso_tel_em,p.pix_liberado,p.criado_em,c.em AS comp_em,(SELECT COALESCE(SUM(MAX(g.valor_centavos-g.estornado_centavos,0)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS asaas_cent,(SELECT COALESCE(SUM(MIN(g.estornado_centavos,g.valor_centavos)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS estornado_cent,(SELECT COALESCE(SUM(g.valor_centavos-g.liquido_centavos),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.liquido_centavos IS NOT NULL) AS tarifa_cent,(SELECT g.recibo_url FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.recibo_url IS NOT NULL ORDER BY g.em DESC LIMIT 1) AS recibo_asaas FROM participantes p LEFT JOIN comprovantes c ON c.participante_id=p.id ORDER BY p.organizador DESC, p.cotas DESC, p.nome COLLATE NOCASE").all();
       const cfg = (await lerCfg(env, 'asaas')) || {};
       const nums = {};
       for (const x of (await env.DB.prepare('SELECT n,participante_id FROM numeros ORDER BY n').all()).results) (nums[x.participante_id] ||= []).push(x.n);
@@ -528,7 +533,7 @@ async function api(req, env, url, ctx) {
         asaas: { ativo: asaasAtivo(env), conectado: !!cfg.webhookToken, em: cfg.em || null },
         pagamentoFechado: pagamentoFechado(est, await lerSite(env)),
         site: await lerSite(env), recibos: await idsRecibos(env), listaSetores: setoresDe(env),
-        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), asaasRecebido: Number(r.asaas_cent) / 100, asaasEstornado: Number(r.estornado_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
+        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), pagoValor: r.pago ? pagoCent(r, r.asaas_cent, est) / 100 : 0, asaasRecebido: Number(r.asaas_cent) / 100, asaasEstornado: Number(r.estornado_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
       });
     }
     const mra = p.match(/^\/api\/admin\/recibo\/([a-f0-9]{16})$/);
@@ -726,7 +731,11 @@ async function api(req, env, url, ctx) {
       return json({ ok: true });
     }
     if (p === '/api/admin/pago' && m === 'POST') {
-      await env.DB.prepare('UPDATE participantes SET pago=?, pago_em=?, pago_via=? WHERE id=?').bind(b.pago ? 1 : 0, b.pago ? agora() : null, b.pago ? 'manual' : null, String(b.id || '')).run();
+      // ao marcar à mão, anota quanto a pessoa pagou (o painel pergunta; sem resposta, vale o valor da cota de hoje)
+      const quem = await env.DB.prepare('SELECT cotas FROM participantes WHERE id=?').bind(String(b.id || '')).first();
+      const informado = Number.isFinite(Number(b.centavos)) && b.centavos !== null && b.centavos !== '' && Number(b.centavos) >= 0 && Number(b.centavos) <= 100_000_000 ? Math.round(Number(b.centavos)) : null;
+      const anotado = b.pago && quem ? informado ?? Math.round(valorDe(quem.cotas, est) * 100) : null;
+      await env.DB.prepare('UPDATE participantes SET pago=?, pago_em=?, pago_via=?, pago_centavos=? WHERE id=?').bind(b.pago ? 1 : 0, b.pago ? agora() : null, b.pago ? 'manual' : null, anotado, String(b.id || '')).run();
       await ajustarNumeros(env, String(b.id || ''), est);
       return json({ ok: true });
     }
