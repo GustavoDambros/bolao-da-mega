@@ -1,12 +1,15 @@
 // Asaas simulado para teste local
 import http from 'node:http';
-const st = { qrs: {}, pays: {}, hooks: [], n: 0, log: [] };
+const st = { qrs: {}, pays: {}, hooks: [], n: 0, log: [], cfg: {}, estornos: [] };
+// cobrança como o Asaas devolve; com cfg.ocultaEstornos a lista "refunds" não aparece (para testar o pior caso)
+const ver = (y) => { if (!st.cfg.ocultaEstornos) return y; const { refunds, ...r } = y; return r; };
 const send = (res, s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
 const body = (req) => new Promise((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { try { r(b ? JSON.parse(b) : {}); } catch { r({}); } }); });
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'); const p = u.pathname, m = req.method; const b = await body(req);
   if (p.startsWith('/_')) {
     if (p === '/_state') return send(res, 200, st);
+    if (p === '/_cfg') { Object.assign(st.cfg, b); return send(res, 200, st.cfg); }
     if (p === '/_pay') {
       const q = st.qrs[b.qrId]; const id = 'pay_' + (++st.n);
       st.pays[id] = { object: 'payment', id, value: b.value ?? q.value, status: 'RECEIVED', billingType: 'PIX', netValue: Math.round(((b.value ?? q.value) - 1.99) * 100) / 100, pixQrCodeId: b.qrId, deleted: false, transactionReceiptUrl: b.semRecibo ? null : 'https://www.asaas.com/comprovantes/' + id };
@@ -46,16 +49,28 @@ http.createServer(async (req, res) => {
     const w = { ...b, id: 'wh_' + (++st.n) }; st.hooks.push(w); return send(res, 200, { id: w.id, url: w.url });
   }
   if ((x = p.match(/^\/webhooks\/(\w+)$/)) && m === 'PUT') { const w = st.hooks.find((h) => h.id === x[1]); if (!w) return send(res, 404, {}); Object.assign(w, b); return send(res, 200, { id: w.id }); }
-  if ((x = p.match(/^\/payments\/([\w-]+)$/)) && m === 'GET') return st.pays[x[1]] ? send(res, 200, st.pays[x[1]]) : send(res, 404, { errors: [{ description: 'nao achei' }] });
+  // estorno pedido pela API (botão "Devolver" do painel). cfg: estornoErro (responde esse status sem estornar), estornoFalhaDepois (estorna e responde 500), estornoStatus (status do estorno criado)
+  if ((x = p.match(/^\/payments\/([\w-]+)\/refund$/)) && m === 'POST') {
+    const y = st.pays[x[1]]; if (!y) return send(res, 404, { errors: [{ description: 'nao achei' }] });
+    const reg = { payId: x[1], value: b.value, feito: false }; st.estornos.push(reg);
+    if (st.cfg.estornoErro) { const c = st.cfg.estornoErro; st.cfg.estornoErro = 0; return send(res, c, { errors: [{ description: 'Saldo insuficiente para realizar o estorno' }] }); }
+    const ja = (y.refunds || []).filter((r) => r.status !== 'CANCELLED').reduce((t, r) => t + r.value, 0);
+    if (!(b.value > 0) || ja + b.value > y.value + 0.001) return send(res, 400, { errors: [{ description: 'Valor do estorno maior que o disponivel' }] });
+    (y.refunds ||= []).push({ dateCreated: '2030-01-01 10:00:00', status: st.cfg.estornoStatus || 'DONE', value: b.value, description: b.description || null, transactionReceiptUrl: null });
+    reg.feito = true;
+    if (st.cfg.estornoFalhaDepois) { st.cfg.estornoFalhaDepois = false; return send(res, 500, { errors: [{ description: 'erro interno' }] }); }
+    return send(res, 200, ver(y));
+  }
+  if ((x = p.match(/^\/payments\/([\w-]+)$/)) && m === 'GET') return st.pays[x[1]] ? send(res, 200, ver(st.pays[x[1]])) : send(res, 404, { errors: [{ description: 'nao achei' }] });
   if (p === '/payments' && m === 'GET') {
     const q = u.searchParams.get('pixQrCodeId');
-    return send(res, 200, { object: 'list', hasMore: false, data: Object.values(st.pays).filter((y) => !q || y.pixQrCodeId === q) });
+    return send(res, 200, { object: 'list', hasMore: false, data: Object.values(st.pays).filter((y) => !q || y.pixQrCodeId === q).map(ver) });
   }
   send(res, 404, { errors: [{ description: 'rota desconhecida ' + p }] });
 }).listen(9911, '127.0.0.1');
 async function notify(event, payId, token, semQr) {
   const w = st.hooks[0]; if (!w) return 'sem webhook';
-  const pay = { ...(st.pays[payId] || { id: payId }) }; if (semQr) delete pay.pixQrCodeId;
+  const pay = { ...ver(st.pays[payId] || { id: payId }) }; if (semQr) delete pay.pixQrCodeId;
   const r = await fetch('http://127.0.0.1:8787/api/asaas/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'asaas-access-token': token ?? w.authToken }, body: JSON.stringify({ id: 'evt_' + Date.now(), event, payment: pay }) });
   return r.status;
 }

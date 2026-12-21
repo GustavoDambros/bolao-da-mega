@@ -1068,8 +1068,9 @@ ${cfgJs(c)}
 var PRECO=CFG.precoAposta;
 ${COMUM_JS}
 var senha='';try{senha=sessionStorage.getItem('bolaoSenha')||''}catch(e){}
-var busca='',ultTodos=false,d=null,conf={},confOp=null,confE=null,filtro='todos',cheio=false,fotos={},recKey=null,jAtual=0,jRasc={},jPlano='';
+var busca='',ultTodos=false,d=null,conf={},confD={},confOp=null,confE=null,filtro='todos',cheio=false,fotos={},recKey=null,jAtual=0,jRasc={},jPlano='';
 function opcoes(C,teto,fixa){var out=[];if(C<2)return out;for(var dz=6;dz<=15;dz++)for(var q=1;q<=10;q++){var custo=q*comb(dz,6)*PRECO,vc=fixa||Math.ceil(custo*100/C-1e-9)/100;if(fixa?custo>fixa*C+0.001:(vc<7||vc>teto+0.99))continue;out.push({dezenas:dz,jogos:q,custo:custo,vc:vc,chance:50063860/(q*comb(dz,6))})}out.sort(function(a,b){return a.chance-b.chance||a.vc-b.vc});return out.slice(0,15)}
+function sobraDe(p){return d&&d.fase==='pagamento'&&d.asaas&&d.asaas.ativo&&p.pago&&p.pago_via==='asaas'?Math.max(0,Math.round((p.asaasRecebido-p.valor)*100)):0}
 function A(path,body){var h={'x-senha':senha};return body===undefined?api(path,{headers:h}):post(path,body,h)}
 function carrega(){return A('/api/admin/estado').then(function(x){d=x;mostra('fLogin',false);mostra('painel',true);mostra('abas',true);pinta()}).catch(function(e){if(/senha/i.test(e.message)){mostra('fLogin',true);mostra('painel',false);mostra('abas',false);if(senha)aviso('msgLogin',e.message,'erro')}else aviso('msgP',e.message,'erro')})}
 function ha(ms){var s=Math.max(0,Math.floor((Date.now()-ms)/1000));if(s<90)return 'agora há pouco';var m=Math.floor(s/60);if(m<60)return 'há '+m+' min';var h=Math.floor(m/60);if(h<24)return 'há '+h+' h';var dd=Math.floor(h/24);return dd===1?'ontem':'há '+dd+' dias'}
@@ -1134,6 +1135,7 @@ function pinta(){
    (p.comp_em?'<button type="button" class="sec sm" data-cv="'+esc(p.id)+'">Ver comprovante</button>':'')+
    (String(p.recibo_asaas||'').indexOf('https://')===0?'<a class="btn sec sm" target="_blank" rel="noopener" href="'+esc(p.recibo_asaas)+'">Recibo do Asaas</a>':'')+
    (pg?'<button type="button" class="sm'+(p.pago?' sec':'')+'" data-pg="'+esc(p.id)+'">'+(p.pago?'Desmarcar pago':'Marcar pago')+'</button>':'')+
+   (sobraDe(p)>0?'<button type="button" class="sm '+(confD[p.id]?'gold':'sec')+'" data-dv="'+esc(p.id)+'">'+(confD[p.id]?'Confirmar: devolver '+brl(sobraDe(p)/100):'Devolver '+brl(sobraDe(p)/100))+'</button>':'')+
    (pg&&d.pagamentoFechado&&!p.pago&&!p.manual?'<button type="button" class="sm '+(p.pix_liberado?'sec':'gold')+'" data-lb="'+esc(p.id)+'">'+(p.pix_liberado?'Bloquear Pix':'Liberar Pix')+'</button>':'')+
    '<button type="button" class="sec sm" data-ct="'+esc(p.id)+'">Cotas</button>'+
    '<button type="button" class="sec sm" data-tl="'+esc(p.id)+'">Telefone</button>'+
@@ -1144,7 +1146,8 @@ function pinta(){
  function falha(e){aviso('msgP',e.message,'erro');carrega()}
  each('tabP','[data-cp]',function(b,p){copiar(d.siteUrl+'/p/'+p.token,b,'Copiar link')});
  each('tabP','[data-pg]',function(b,p){b.disabled=true;A('/api/admin/pago',{id:p.id,pago:!p.pago}).then(carrega).catch(falha)});
- each('tabP','[data-lb]',function(b,p){b.disabled=true;A('/api/admin/liberar',{id:p.id,liberar:!p.pix_liberado}).then(function(){aviso('msgP',p.pix_liberado?p.nome+' não vê mais o Pix.':'Pix liberado para '+p.nome+'. Mande o link para a pessoa pagar.','bom');return carrega()}).catch(falha)});
+ each('tabP','[data-dv]',function(b,p){var c=sobraDe(p);if(!confD[p.id]){confD[p.id]=1;pinta();setTimeout(function(){delete confD[p.id];pinta()},5000);return}delete confD[p.id];b.disabled=true;b.textContent='Devolvendo…';A('/api/admin/devolver',{id:p.id,centavos:c}).then(function(r){aviso('msgP',r.situacao&&r.situacao.indexOf('AWAITING')===0?'Devolução de '+brl(c/100)+' para '+p.nome+' pedida. Falta autorizar no aplicativo do Asaas.':'Devolução de '+brl(c/100)+' para '+p.nome+' pedida ao Asaas. O Pix volta para a conta de quem pagou.','bom');return carrega()}).catch(falha)});
+  each('tabP','[data-lb]',function(b,p){b.disabled=true;A('/api/admin/liberar',{id:p.id,liberar:!p.pix_liberado}).then(function(){aviso('msgP',p.pix_liberado?p.nome+' não vê mais o Pix.':'Pix liberado para '+p.nome+'. Mande o link para a pessoa pagar.','bom');return carrega()}).catch(falha)});
  each('tabP','[data-tl]',function(b,p){var n=window.prompt('WhatsApp de '+p.nome+', com DDD (deixe vazio para tirar):',zap(p.telefone||''));if(n===null)return;A('/api/admin/telefone',{id:p.id,telefone:n}).then(function(){aviso('msgP','Telefone de '+p.nome+' atualizado.','bom');return carrega()}).catch(falha)});
  each('tabP','[data-ct]',function(b,p){var n=window.prompt('Cotas de '+p.nome+':',p.cotas);if(!n)return;A('/api/admin/cotas',{id:p.id,cotas:+n}).then(carrega).catch(falha)});
  Array.prototype.forEach.call($('tabP').querySelectorAll('select[data-st]'),function(b){b.onchange=function(){var p=por(b.getAttribute('data-st'));b.disabled=true;A('/api/admin/setor',{id:p.id,setor:b.value}).then(function(){aviso('msgP',b.value?p.nome+' agora é do setor '+b.value+'.':p.nome+' ficou sem setor.','bom');return carrega()}).catch(falha)}});

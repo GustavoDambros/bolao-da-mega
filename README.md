@@ -24,6 +24,7 @@ Roda inteiro em [Cloudflare Workers](https://developers.cloudflare.com/workers/)
 - Escolha dos jogos entre as combinações que cabem na arrecadação; valor da cota dividido ou fixo
 - Lista de pessoas com busca por nome, telefone ou setor; incluir, remover, ajustar cotas, corrigir telefone
 - Marcar pago à mão, ver comprovantes, cobrar pelo WhatsApp com um toque
+- Devolver pelo Asaas, com um botão, o que alguém pagou a mais
 - Totais de recebimento, tarifas e quem falta pagar
 - Volante para preencher os números de cada jogo, foto dos recibos, controle de entrega das cotas
 - Resultado do sorteio: acertos por jogo e prêmio por cota
@@ -121,11 +122,17 @@ Por baixo:
 - Se o aviso não chegar, a página do participante consulta o Asaas de tempos em tempos e o painel tem o botão "Conferir pagamentos agora".
 - "Marcar pago" à mão continua valendo e nunca é desfeito pelo Asaas.
 - Estorno parcial: o site soma os itens de `refunds` da cobrança (menos os cancelados) e considera o recebido menos o devolvido. Se o que sobrou ainda cobre o valor devido, a pessoa continua paga e com os mesmos números de cota. Útil quando o valor da cota cai depois que parte do grupo já pagou.
+- Devolução pelo painel: quando alguém pagou mais do que deve (por exemplo, a cota caiu de R$ 50 para R$ 49), a linha da pessoa ganha o botão "Devolver", que pede ao Asaas o estorno só da diferença (`POST /v3/payments/{id}/refund`). O servidor reserva o valor antes de chamar o Asaas, então dois cliques não viram duas devoluções.
 - Tarifas dependem da sua conta no Asaas. O painel mostra o valor líquido e a tarifa de cada pagamento.
 
 Para testar no sandbox, use `ASAAS_URL` = `https://api-sandbox.asaas.com/v3` e uma chave de homologação.
 
-Quem instalou antes do tratamento de estorno parcial precisa rodar uma vez `npx wrangler d1 execute bolao --remote --command "ALTER TABLE pagamentos ADD COLUMN estornado_centavos INTEGER NOT NULL DEFAULT 0"` e refazer a ligação com o Asaas no painel, para o aviso incluir os eventos de estorno parcial.
+Quem instalou antes do tratamento de estorno parcial precisa rodar uma vez os dois comandos abaixo e refazer a ligação com o Asaas no painel, para o aviso incluir os eventos de estorno parcial.
+
+```bash
+npx wrangler d1 execute bolao --remote --command "ALTER TABLE pagamentos ADD COLUMN estornado_centavos INTEGER NOT NULL DEFAULT 0"
+npx wrangler d1 execute bolao --remote --command "ALTER TABLE pagamentos ADD COLUMN pedido_centavos INTEGER NOT NULL DEFAULT 0"
+```
 
 ## Rodando na sua máquina
 

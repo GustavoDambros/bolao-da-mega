@@ -193,13 +193,16 @@ const EM_ESTORNO = ['REFUNDED', 'REFUND_REQUESTED', 'REFUND_IN_PROGRESS'];
 // O que guardar de uma cobrança do Asaas. Estornos vêm na lista "refunds" e o valor original da cobrança não muda:
 // conta como devolvido tudo o que não foi cancelado (concluído ou em andamento). Num estorno parcial o resto continua
 // recebido, seja qual for o status que o Asaas dê à cobrança; por isso ele é guardado como RECEIVED com o valor devolvido ao lado.
-function resumoPagamento(pay) {
+// "pedido" é o total já devolvido que o painel espera depois de uma devolução pedida por ele (botão "Devolver"): vale enquanto
+// o Asaas ainda não mostra essa devolução na lista, para o mesmo valor não ser devolvido duas vezes.
+function resumoPagamento(pay, pedido = 0) {
   const valor = Math.round(Number(pay.value || 0) * 100);
   const lista = Array.isArray(pay.refunds) ? pay.refunds : [];
-  const estornado = lista.filter((x) => x && x.status !== 'CANCELLED').reduce((t, x) => t + Math.max(0, Math.round(Number(x.value || 0) * 100)), 0);
+  const noAsaas = lista.filter((x) => x && x.status !== 'CANCELLED').reduce((t, x) => t + Math.max(0, Math.round(Number(x.value || 0) * 100)), 0);
+  const estornado = Math.max(noAsaas, pedido);
   let status = pay.deleted ? 'DELETED' : String(pay.status || '');
   if (EM_ESTORNO.includes(status) && estornado > 0 && estornado < valor) status = 'RECEIVED';
-  return { valor, estornado, status };
+  return { valor, estornado, status, noAsaas, itens: lista.length };
 }
 const INTERVALO_CONFERE = 120_000;
 const asaasAtivo = (env) => !!env.ASAAS_API_KEY;
@@ -264,15 +267,22 @@ const reciboOk = (u) => { try { const x = new URL(String(u || '')); return x.pro
 async function registrarPagamento(env, pay, cob) {
   if (!cob && pay.pixQrCodeId) cob = await env.DB.prepare('SELECT * FROM cobrancas WHERE qr_id=?').bind(String(pay.pixQrCodeId)).first();
   if (!cob || !pay.id) return false; // cobrança de outra coisa na mesma conta Asaas
-  const { valor, estornado, status } = resumoPagamento(pay);
+  // devolução pedida pelo painel: deixa de ser "pedido" quando o Asaas passa a mostrá-la na lista de estornos
+  const pedidoAnt = Number((await env.DB.prepare('SELECT pedido_centavos FROM pagamentos WHERE payment_id=?').bind(String(pay.id)).first())?.pedido_centavos || 0);
+  const visto = resumoPagamento(pay);
+  const pedido = pedidoAnt && visto.itens > 0 && visto.noAsaas >= pedidoAnt ? 0 : pedidoAnt;
+  const { valor, estornado, status } = resumoPagamento(pay, pedido);
   // Com estorno, o valor guardado é o maior já visto (o original) e o líquido é o do recebimento: assim nada é descontado duas vezes
   // se o Asaas passar a mostrar a cobrança já reduzida, e a tarifa continua sendo a do pagamento.
-  await env.DB.prepare(`INSERT INTO pagamentos (payment_id,qr_id,participante_id,valor_centavos,status,em,recibo_url,liquido_centavos,estornado_centavos) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(payment_id) DO UPDATE SET
+  // Se outra devolução foi pedida pelo painel enquanto este aviso era tratado (pedido mudou), o pedido novo é preservado.
+  await env.DB.prepare(`INSERT INTO pagamentos (payment_id,qr_id,participante_id,valor_centavos,status,em,recibo_url,liquido_centavos,estornado_centavos,pedido_centavos) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(payment_id) DO UPDATE SET
       valor_centavos=CASE WHEN excluded.estornado_centavos>0 THEN MAX(pagamentos.valor_centavos, excluded.valor_centavos) ELSE excluded.valor_centavos END,
-      status=excluded.status, em=excluded.em, estornado_centavos=excluded.estornado_centavos,
+      status=excluded.status, em=excluded.em,
+      estornado_centavos=CASE WHEN pagamentos.pedido_centavos=? THEN excluded.estornado_centavos ELSE MAX(excluded.estornado_centavos, pagamentos.pedido_centavos) END,
+      pedido_centavos=CASE WHEN pagamentos.pedido_centavos=? THEN excluded.pedido_centavos ELSE pagamentos.pedido_centavos END,
       recibo_url=COALESCE(excluded.recibo_url, pagamentos.recibo_url),
       liquido_centavos=CASE WHEN excluded.estornado_centavos>0 THEN COALESCE(pagamentos.liquido_centavos, excluded.liquido_centavos) ELSE COALESCE(excluded.liquido_centavos, pagamentos.liquido_centavos) END`)
-    .bind(String(pay.id), cob.qr_id, cob.participante_id, valor, status, agora(), reciboOk(pay.transactionReceiptUrl), Number(pay.netValue) > 0 ? Math.round(Number(pay.netValue) * 100) : null, estornado).run();
+    .bind(String(pay.id), cob.qr_id, cob.participante_id, valor, status, agora(), reciboOk(pay.transactionReceiptUrl), Number(pay.netValue) > 0 ? Math.round(Number(pay.netValue) * 100) : null, estornado, pedido, pedidoAnt, pedidoAnt).run();
   await recalcular(env, cob.participante_id);
   return true;
 }
@@ -633,8 +643,8 @@ async function api(req, env, url, ctx) {
         }
         if (p === '/api/admin/asaas/conferir') {
           const { results: cobs } = await env.DB.prepare('SELECT * FROM cobrancas').all();
-          const { results: pags } = await env.DB.prepare('SELECT payment_id,status,estornado_centavos FROM pagamentos').all();
-          const porQr = new Map(cobs.map((c) => [c.qr_id, c])), visto = new Map(pags.map((g) => [g.payment_id, g.status + '/' + g.estornado_centavos]));
+          const { results: pags } = await env.DB.prepare('SELECT payment_id,status,estornado_centavos,pedido_centavos FROM pagamentos').all();
+          const porQr = new Map(cobs.map((c) => [c.qr_id, c])), visto = new Map(pags.map((g) => [g.payment_id, g.pedido_centavos ? 'pedido' : g.status + '/' + g.estornado_centavos]));
           let novos = 0;
           for (let off = 0; off < 500; off += 100) {
             const r = await asaas(env, 'GET', '/payments?billingType=PIX&limit=100&offset=' + off);
@@ -652,6 +662,40 @@ async function api(req, env, url, ctx) {
         console.error('asaas', e.message);
         return erro(e.status === 401 ? 'O Asaas recusou a chave de API (ASAAS_API_KEY). Confira se é a chave de produção.' : e.message, 502);
       }
+    }
+    // Devolve pelo Asaas o que a pessoa pagou a mais (por exemplo, R$ 1 por cota quando o valor da cota cai depois do pagamento).
+    // Só devolve a diferença entre o recebido e o devido, então nunca deixa a pessoa devendo.
+    if (p === '/api/admin/devolver' && m === 'POST') {
+      if (!asaasAtivo(env)) return erro('A devolução pelo painel só funciona com o Asaas ligado.');
+      const part = await env.DB.prepare('SELECT id,nome,cotas,pago,pago_via FROM participantes WHERE id=?').bind(String(b.id || '')).first();
+      if (!part || !part.pago || part.pago_via !== 'asaas' || est.fase !== 'pagamento') return erro('Só dá para devolver a quem pagou pelo Asaas.');
+      const devido = Math.round(valorDe(part.cotas, est) * 100);
+      const { results: pags } = await env.DB.prepare("SELECT * FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED') ORDER BY em DESC").bind(part.id).all();
+      const sobra = pags.reduce((t, g) => t + Math.max(g.valor_centavos - g.estornado_centavos, 0), 0) - devido;
+      if (sobra <= 0) return erro('Essa pessoa não pagou nada a mais: não há o que devolver.');
+      if (Math.round(Number(b.centavos)) !== sobra) return erro('O valor a devolver mudou. Atualize a página e confira antes de tentar de novo.');
+      const g = pags.find((x) => x.valor_centavos - x.estornado_centavos >= sobra);
+      if (!g) return erro('A diferença está espalhada em mais de um pagamento. Faça essa devolução direto no Asaas.');
+      // reserva antes de chamar o Asaas: dois cliques ao mesmo tempo não viram duas devoluções
+      const total = g.estornado_centavos + sobra;
+      const res = await env.DB.prepare('UPDATE pagamentos SET estornado_centavos=?, pedido_centavos=? WHERE payment_id=? AND estornado_centavos=? AND pedido_centavos=?').bind(total, total, g.payment_id, g.estornado_centavos, g.pedido_centavos).run();
+      if (!res.meta.changes) return erro('Já existe uma devolução em andamento para esse pagamento. Atualize a página.');
+      let resp;
+      try {
+        resp = await asaas(env, 'POST', '/payments/' + encodeURIComponent(g.payment_id) + '/refund', { value: sobra / 100, description: 'Ajuste do valor da cota' });
+      } catch (e) {
+        console.error('devolver', e.message);
+        if (e.status >= 400 && e.status < 500) { // o Asaas recusou: nada foi devolvido, desfaz a reserva
+          await env.DB.prepare('UPDATE pagamentos SET estornado_centavos=?, pedido_centavos=? WHERE payment_id=? AND pedido_centavos=?').bind(g.estornado_centavos, g.pedido_centavos, g.payment_id, total).run();
+          return erro(e.status === 401 ? 'O Asaas recusou a chave de API (ASAAS_API_KEY).' : 'O Asaas recusou a devolução. ' + e.message + '.', 502);
+        }
+        return erro('Não consegui confirmar a devolução com o Asaas. Confira no Asaas se ela foi feita antes de tentar de novo.', 502);
+      }
+      // grava o que o Asaas respondeu (se a resposta já trouxer a lista de estornos, ela passa a valer no lugar da reserva)
+      const ult = Array.isArray(resp?.refunds) ? resp.refunds[resp.refunds.length - 1] : null;
+      if (String(resp?.id || '') === g.payment_id && Number(resp.value) > 0) await registrarPagamento(env, { ...resp, pixQrCodeId: resp.pixQrCodeId || g.qr_id }).catch((e) => console.error('devolver/registrar', e.message));
+      else await recalcular(env, part.id);
+      return json({ ok: true, centavos: sobra, situacao: ult ? String(ult.status || '') : null });
     }
     if (p === '/api/admin/plano' && m === 'POST') {
       const d = intEntre(b.dezenas, 6, 15), q = intEntre(b.jogos, 1, 10);
