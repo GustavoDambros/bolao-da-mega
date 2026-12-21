@@ -23,7 +23,8 @@ Roda inteiro em [Cloudflare Workers](https://developers.cloudflare.com/workers/)
 
 - Escolha dos jogos entre as combinações que cabem na arrecadação; valor da cota dividido ou fixo
 - Lista de pessoas com busca por nome, telefone ou setor; incluir, remover, ajustar cotas, corrigir telefone
-- Marcar pago à mão, ver comprovantes, cobrar pelo WhatsApp com um toque
+- Marcar pago à mão, ver comprovantes
+- Avisar pelo WhatsApp com um toque: a mensagem já vem pronta conforme a situação (falta pagar, pagamento confirmado com o número das cotas, números escolhidos, bolão feito), o painel marca quem já foi avisado e o filtro "Falta avisar" mostra só quem falta
 - Devolver pelo Asaas, com um botão, o que alguém pagou a mais
 - Totais de recebimento, tarifas e quem falta pagar
 - Volante para preencher os números de cada jogo, foto dos recibos, controle de entrega das cotas
