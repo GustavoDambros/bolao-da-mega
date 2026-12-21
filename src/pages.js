@@ -402,6 +402,25 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
      <div class="pago" id="pagoBox"><span class="check" aria-hidden="true"></span><div><b>Pagamento confirmado</b><span id="pagoDet"></span></div></div>
      <div class="row"><button type="button" class="gold sm" id="bComp">Baixar comprovante</button><button type="button" class="sec sm" id="bCompS" hidden>Compartilhar comprovante</button><a class="btn sec sm" id="bRecAsaas" href="#" target="_blank" rel="noopener" hidden>Ver recibo do Asaas</a></div>
      <p class="note" style="font-size:13px">O comprovante é do bolão, com as suas cotas. <span id="recAsaasTxt" hidden>O recibo do Asaas é o comprovante oficial do seu Pix.</span></p>
+     <p class="note" id="complOk" hidden><b>Complemento pago. Obrigado!</b></p>
+     <div class="inset stack s" id="boxCompl" hidden>
+      <b>Falta um complemento da sua cota</b>
+      <p id="complTxt"></p>
+      <p class="note msg erro" id="complErro" role="alert"></p>
+      <div class="pagar" id="complArea">
+       <div class="stack">
+        <button type="button" id="bComplCopiar" class="full">Copiar código Pix do complemento</button>
+        <div class="code" id="complCode" aria-label="Código Pix copia e cola do complemento"></div>
+        <p class="note" id="complAuto"></p>
+       </div>
+       <div class="qrBox stack s"><div class="qr" id="complQr" aria-label="QR code Pix do complemento"></div></div>
+      </div>
+     </div>
+     <div class="inset stack s" id="boxDevol" hidden>
+      <b>Você tem um valor para receber de volta</b>
+      <p id="devolTxt"></p>
+      <div class="row"><a class="btn wa sm" id="bDevolWa" href="#" target="_blank" rel="noopener">Falar com o organizador</a></div>
+     </div>
     </div>
 
     <p class="note" id="euConv" hidden></p>
@@ -525,7 +544,7 @@ var conv=(location.pathname.match(/^\\/c\\/([a-f0-9]{16})$/)||[])[1]||null;
 try{if(conv)localStorage.setItem('bolaoConvite',conv);else conv=localStorage.getItem('bolaoConvite')}catch(e){}
 if(conv&&!token)api('/api/convite?c='+conv).then(function(d){$('convBanner').hidden=false;$('convBanner').textContent='Você está entrando pelo convite de '+d.nome+'.'}).catch(function(){conv=null;try{localStorage.removeItem('bolaoConvite')}catch(x){}});
 if(token&&location.pathname!=='/p/'+token)history.replaceState(null,'','/p/'+token+location.hash);
-var entAberto=false,setoresOk=false,est=null,eu=null,euOk=!token,ini=Date.now(),compIni=false,eraPago=null,recKey=null,melhor=0,instalar=null;
+var entAberto=false,setoresOk=false,est=null,eu=null,euOk=!token,ini=Date.now(),compIni=false,eraPago=null,complAtual='',tinhaCompl=false,recKey=null,melhor=0,instalar=null;
 var PREMIO=CFG.premio||0,PTXT=CFG.premioTxt||brl(PREMIO),SORTEIO=CFG.sorteioEm||0,PRECO=CFG.precoAposta;
 function manifesto(){if(token)$('manif').href='/manifest.webmanifest?t='+token}
 manifesto();
@@ -667,6 +686,15 @@ function pintaEu(){
  eraPago=!!pago;
  var ra=String(eu.reciboAsaas||'').indexOf('https://')===0?eu.reciboAsaas:'';mostra('bRecAsaas',!!ra);mostra('recAsaasTxt',!!ra);if(ra)$('bRecAsaas').href=ra;
  if(epg&&pago)$('pagoDet').textContent=qt+' · '+brl(eu.valor)+'. '+(eu.pagoVia==='asaas'?'Confirmado automaticamente.':'Confirmado pelo organizador.')+(st.registradoEm?'':' Antes do sorteio o organizador publica a foto dos recibos.');
+ var cp=epg&&pago?eu.complemento:null,dv=epg&&pago?eu.devolucao:null;
+ mostra('boxCompl',!!cp);mostra('complOk',!!(epg&&pago&&tinhaCompl&&!cp));if(cp)tinhaCompl=true;
+ if(cp){
+  $('complTxt').textContent=(cp.msg?cp.msg+' ':'A cota ficou em '+brl(cp.cota)+'. ')+'Você pagou '+brl(cp.pago)+'; falta '+brl(cp.falta)+' para completar '+brl(cp.acerto)+' ('+eu.cotas+' × '+brl(cp.cota)+').';
+  mostra('complArea',!!cp.pix);$('complErro').textContent=cp.pix?'':(cp.erro||'');
+  if(cp.pix&&cp.pix!==complAtual){complAtual=cp.pix;$('complCode').textContent=cp.pix;qr($('complQr'),cp.pix)}
+  $('complAuto').textContent=cp.auto?'Depois de pagar, a confirmação aparece aqui sozinha em instantes.':'Depois de pagar, mande o comprovante para o organizador.'}
+ mostra('boxDevol',!!dv);
+ if(dv){$('devolTxt').textContent='A cota ficou em '+brl(dv.cota)+' e você pagou '+brl(dv.pago)+'. Você tem '+brl(dv.valor)+' para receber de volta. Mande uma mensagem para o organizador para combinar a devolução.';$('bDevolWa').href='https://wa.me/'+eu.whatsapp+'?text='+encodeURIComponent('Oi! Sou '+eu.nome+', do '+CFG.titulo+'. Tenho '+brl(dv.valor)+' para receber de volta.')}
  if(epg&&!pago){
   $('euValor').textContent=brl(eu.valor);$('euDet').textContent=eu.cotas+' × '+brl(eu.valorCota)+' · '+desc(eu.plano);
   mostra('pixArea',!!eu.pix);$('pixErro').textContent=eu.pix?'':(eu.pixErro||'');
@@ -815,6 +843,7 @@ $('euSetor').addEventListener('change',function(){
  post('/api/eu/setor',{t:token,setor:$('euSetor').value}).then(function(){if(eu)eu.setor=$('euSetor').value;aviso('msgSetor',$('euSetor').value?'Setor salvo: '+$('euSetor').value+'.':'Setor removido.','bom');carrega()}).catch(function(err){aviso('msgSetor',err.message,'erro')}).finally(function(){salvandoSetor=false;$('euSetor').blur()});
 });
 $('bCopiar').onclick=function(){copiar($('pixCode').textContent,$('bCopiar'),'Copiar código Pix','Código copiado. Agora cole no app do banco')};
+$('bComplCopiar').onclick=function(){copiar($('complCode').textContent,$('bComplCopiar'),'Copiar código Pix do complemento','Código copiado. Agora cole no app do banco')};
 $('bLink').onclick=function(){copiar($('euLink').textContent,$('bLink'),'Copiar link')};
 if(navigator.share){mostra('bShare',true);$('bShare').onclick=function(){navigator.share({title:'Meu link do bolão',text:'Meu link do '+CFG.titulo,url:$('euLink').textContent}).catch(function(){})}}
 $('arq').addEventListener('change',function(){
@@ -972,6 +1001,9 @@ tr.esc td{background:var(--okBg)}
     <div><label for="sValor">Valor previsto por cota (R$)</label><input id="sValor" type="number" min="7" step="0.01" inputmode="decimal" placeholder="ex.: 50"><p class="note" style="margin-top:4px">Usado nas contas da "Meta do grupo".</p></div>
     <div><label for="sFixa">Valor fixo da cota (R$)</label><input id="sFixa" type="number" min="7" step="0.01" inputmode="decimal" placeholder="ex.: 50"><p class="note" style="margin-top:4px">Com valor fixo, todo mundo paga esse valor por cota e o que sobrar depois dos jogos aparece no painel. Em branco, a cota é o custo dos jogos dividido pelas cotas.</p></div>
     <div><label for="sAcerto">Valor de acerto da cota (R$)</label><input id="sAcerto" type="number" min="7" step="0.01" inputmode="decimal" placeholder="em branco = não usar"><p class="note" style="margin-top:4px">Para quando o valor da cota mudou no meio do caminho: é o valor final que cada cota deve ter pago. O painel mostra quanto cobrar de quem pagou menos e quanto devolver a quem pagou mais. Não muda o Pix de quem ainda vai pagar.</p></div>
+    <div><label for="sAcMsg">Mensagem do acerto</label><input id="sAcMsg" type="text" maxlength="280" placeholder="ex.: Conseguimos mais 1 jogo! A cota ficou em R$ 51."><p class="note" style="margin-top:4px">Aparece no link de quem tem diferença a pagar e na mensagem de WhatsApp.</p>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-weight:400"><input type="checkbox" id="sAcCobrar" style="width:auto;margin-top:3px"> <span>Cobrar pelo site a diferença de quem pagou menos (aparece o Pix do complemento no link da pessoa)</span></label>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:400"><input type="checkbox" id="sAcDev" style="width:auto;margin-top:3px"> <span>Avisar no link de quem pagou mais que há um valor para receber de volta com você</span></label></div>
     <div><label for="sMeta">Meta de cotas</label><input id="sMeta" type="number" min="2" max="100" step="1" inputmode="numeric" placeholder="ex.: 61"><p class="note" style="margin-top:4px">Uma meta só. Não é usada se você escolher "Metas por jogos" ao lado.</p></div>
     <div><label for="sDez">Metas por jogos de</label><select id="sDez"><option value="">Não usar</option><option value="6">6 dezenas</option><option value="7">7 dezenas</option><option value="8">8 dezenas</option><option value="9">9 dezenas</option><option value="10">10 dezenas</option><option value="11">11 dezenas</option><option value="12">12 dezenas</option></select><p class="note" style="margin-top:4px">O site mostra uma meta para cada jogo a mais, com as cotas que faltam e o valor por cota, até encher o bolão.</p></div>
     <div><label for="sFecha">Inscrições até</label><input id="sFecha" type="datetime-local"><p class="note" style="margin-top:4px">Só informa e mostra a contagem. As inscrições encerram quando você escolhe os jogos.</p></div>
@@ -1075,7 +1107,7 @@ var busca='',ultTodos=false,d=null,conf={},confD={},confOp=null,confE=null,filtr
 function opcoes(C,teto,fixa){var out=[];if(C<2)return out;for(var dz=6;dz<=15;dz++)for(var q=1;q<=10;q++){var custo=q*comb(dz,6)*PRECO,vc=fixa||Math.ceil(custo*100/C-1e-9)/100;if(fixa?custo>fixa*C+0.001:(vc<7||vc>teto+0.99))continue;out.push({dezenas:dz,jogos:q,custo:custo,vc:vc,chance:50063860/(q*comb(dz,6))})}out.sort(function(a,b){return a.chance-b.chance||a.vc-b.vc});return out.slice(0,15)}
 // Avisos pelo WhatsApp: a mensagem muda conforme a situação da pessoa e a etapa do bolão. O que já foi enviado fica marcado neste aparelho.
 var avis={};try{avis=JSON.parse(localStorage.getItem('bolaoAvisos')||'{}')||{}}catch(e){}
-function chaveAv(p){var st=(d&&d.site)||{};if(!d||d.fase!=='pagamento')return 'link';if(!p.pago)return 'pend';return st.registradoEm?'feito':(st.jogos||[]).filter(Boolean).length>=d.plano.jogos?'numeros':'pago'}
+function chaveAv(p){var st=(d&&d.site)||{};if(!d||d.fase!=='pagamento')return 'link';if(!p.pago)return 'pend';if(st.acertoCobrar&&difDe(p)>0.004)return 'compl';if(st.acertoDevolver&&difDe(p)<-0.004)return 'devol';return st.registradoEm?'feito':(st.jogos||[]).filter(Boolean).length>=d.plano.jogos?'numeros':'pago'}
 function avisado(p){var a=avis[p.id];return a&&a.k===chaveAv(p)?a.em:0}
 function textoAv(p){
  var st=d.site||{},link=d.siteUrl+'/p/'+p.token,oi='Oi, '+p.nome.split(' ')[0]+'! ',k=chaveAv(p),qt=pl(p.cotas,'cota','cotas');
@@ -1084,6 +1116,8 @@ function textoAv(p){
  if(k==='pend'){
   if(d.pagamentoFechado&&!p.manual&&!p.pix_liberado)return oi+'O prazo de pagamento do '+CFG.titulo+' terminou e o seu Pix não foi confirmado. Se ainda quiser participar, fale comigo.';
   return oi+'Falta o seu Pix do '+CFG.titulo+': '+qt+' = '+brl(p.valor)+' ('+desc(d.plano)+').'+(st.pagarAte&&Date.now()<st.pagarAte?' O pagamento vai até '+dh(st.pagarAte)+'.':'')+' Pague pelo seu link: '+link}
+ if(k==='compl')return oi+(st.acertoMsg?st.acertoMsg+' ':'A cota do '+CFG.titulo+' ficou em '+brl(st.cotaAcerto)+'. ')+'Você pagou '+brl(p.pagoValor)+'; falta '+brl(difDe(p))+'. Pague o complemento pelo seu link: '+link;
+ if(k==='devol')return oi+'A cota do '+CFG.titulo+' ficou em '+brl(st.cotaAcerto)+' e você pagou '+brl(p.pagoValor)+'. Você tem '+brl(-difDe(p))+' para receber de volta. Me chame aqui para combinarmos a devolução.';
  if(k==='pago')return oi+'Parabéns, seu pagamento do '+CFG.titulo+' está confirmado ('+qt+'). '+cot+'Assim que eu escolher os números dos jogos eu aviso, e aviso de novo quando registrar o bolão na lotérica. Seu link: '+link;
  if(k==='numeros')return oi+'Os números do '+CFG.titulo+' já foram escolhidos. '+cot+'Aviso de novo quando registrar o bolão na lotérica. Veja os jogos no seu link: '+link;
  return oi+'O '+CFG.titulo+' foi registrado na lotérica. '+cot+'Pegue sua cota comigo ou com quem te passou o link. Os jogos e as fotos dos recibos estão aqui: '+link}
@@ -1097,7 +1131,7 @@ function paraCampo(ms){if(!ms)return '';var t=new Date(ms);return t.getFullYear(
 function doCampo(v){return v?new Date(v).getTime():null}
 function preenche(){
  if(cheio)return;cheio=true;var st=d.site||{};
- $('sValor').value=st.valorPrevisto||'';$('sMeta').value=st.metaCotas||'';$('sFixa').value=st.cotaFixa||'';$('sAcerto').value=st.cotaAcerto||'';$('sDez').value=st.metaDezenas||'';$('sFecha').value=paraCampo(st.fechaEm);$('sPagar').value=paraCampo(st.pagarAte);
+ $('sValor').value=st.valorPrevisto||'';$('sMeta').value=st.metaCotas||'';$('sFixa').value=st.cotaFixa||'';$('sAcerto').value=st.cotaAcerto||'';$('sAcMsg').value=st.acertoMsg||'';$('sAcCobrar').checked=!!st.acertoCobrar;$('sAcDev').checked=!!st.acertoDevolver;$('sDez').value=st.metaDezenas||'';$('sFecha').value=paraCampo(st.fechaEm);$('sPagar').value=paraCampo(st.pagarAte);
  $('rDez').value=st.sorteio?st.sorteio.dezenas.map(d2).join(' '):'';$('rPremio').value=st.sorteio&&st.sorteio.premio?st.sorteio.premio:'';
 }
 function salvou(id,txt){cheio=false;aviso(id,txt,'bom');return carrega()}
@@ -1152,7 +1186,7 @@ function pinta(){
   var link=d.siteUrl+'/p/'+p.token,tel=p.telefone||'';
   var msg=textoAv(p),av=avisado(p);
   return '<tr><td><b>'+esc(p.nome)+'</b>'+(p.organizador?' <span class="pill org">Organizador</span>':'')+'<div class="note">'+(tel?esc(tel.replace(/^55/,''))+' · ':'')+(p.setor?esc(p.setor):'sem setor')+'</div>'+(conviteDe(p)||trouxe[p.id]||p.acesso_tel_em||(pg&&d.pagamentoFechado&&!p.pago)?'<div class="note">'+[conviteDe(p),trouxe[p.id]?'trouxe '+pl(trouxe[p.id],'pessoa','pessoas'):'',p.acesso_tel_em?'entrou pelo WhatsApp em '+dh(p.acesso_tel_em):'',pg&&d.pagamentoFechado&&!p.pago?(p.manual?'incluída à mão: vê o Pix':p.pix_liberado?'Pix liberado fora do prazo':'prazo encerrado: não vê o Pix'):''].filter(Boolean).join(' · ')+'</div>':'')+'</td><td class="cCotas num">'+pl(p.cotas,'cota','cotas')+(p.numeros&&p.numeros.length?'<div class="note nN">nº '+nums(p.numeros)+'</div>':'')+'</td><td class="cValor num">'+(pg?brl(p.pago?p.pagoValor:p.valor)+' <span class="pill '+(p.pago?(p.pago_via==='asaas'?'ok">Pago (Asaas)':'ok">Pago'):'pend">Pendente')+'</span>'+(p.asaasRecebido>0&&Math.abs(p.asaasRecebido-(p.pago?p.pagoValor:p.valor))>0.004?'<div class="note">Asaas recebeu '+brl(p.asaasRecebido)+'</div>':'')+(p.asaasEstornado>0?'<div class="note">devolvido pelo Asaas: '+brl(p.asaasEstornado)+'</div>':'')+(difDe(p)>0.004?'<div class="note"><b>falta cobrar '+brl(difDe(p))+'</b></div>':difDe(p)<-0.004?'<div class="note"><b>devolver '+brl(-difDe(p))+'</b></div>':'')+(p.asaasTarifa>0?'<div class="note">tarifa do Asaas: '+brl(p.asaasTarifa)+'</div>':''):'<span class="note">a definir</span>')+'</td><td class="cAcoes"><div class="acoes">'+
-   (tel?'<a class="btn '+(av?'sec':'wa')+' sm" data-av="'+esc(p.id)+'" target="_blank" rel="noopener" href="https://wa.me/'+esc(tel)+'?text='+encodeURIComponent(msg)+'">'+(av?'Avisado '+dh(av)+' ✓':pg&&!p.pago?'Cobrar no WhatsApp':pg?'Avisar no WhatsApp':'WhatsApp')+'</a>':'')+
+   (tel?'<a class="btn '+(av?'sec':'wa')+' sm" data-av="'+esc(p.id)+'" target="_blank" rel="noopener" href="https://wa.me/'+esc(tel)+'?text='+encodeURIComponent(msg)+'">'+(av?'Avisado '+dh(av)+' ✓':pg&&!p.pago?'Cobrar no WhatsApp':chaveAv(p)==='compl'?'Cobrar complemento':pg?'Avisar no WhatsApp':'WhatsApp')+'</a>':'')+
    '<button type="button" class="sec sm" data-cp="'+esc(p.id)+'">Copiar link</button>'+
    (p.comp_em?'<button type="button" class="sec sm" data-cv="'+esc(p.id)+'">Ver comprovante</button>':'')+
    (String(p.recibo_asaas||'').indexOf('https://')===0?'<a class="btn sec sm" target="_blank" rel="noopener" href="'+esc(p.recibo_asaas)+'">Recibo do Asaas</a>':'')+
@@ -1253,7 +1287,7 @@ $('bUltTodos').onclick=function(){ultTodos=!ultTodos;if(d)pinta()};
 $('bSite').onclick=function(){copiar(d.siteUrl,$('bSite'),'Copiar link do site')};
 $('fAsaas').addEventListener('submit',function(e){e.preventDefault();$('bAsaas').disabled=true;aviso('msgAsaas','Ligando…');A('/api/admin/asaas/conectar',{email:$('asaasEmail').value}).then(function(){aviso('msgAsaas','Pronto, confirmação automática ligada.','bom');$('asaasDet').open=false;return carrega()}).catch(function(err){aviso('msgAsaas',err.message,'erro')}).finally(function(){$('bAsaas').disabled=false})});
 $('bConferir').onclick=function(){aviso('msgAsaas','Conferindo…');A('/api/admin/asaas/conferir',{}).then(function(r){aviso('msgAsaas',r.novos?r.novos+' pagamento(s) atualizado(s).':'Nada novo no Asaas.','bom');return carrega()}).catch(function(err){aviso('msgAsaas',err.message,'erro')})};
-$('fSite').addEventListener('submit',function(e){e.preventDefault();A('/api/admin/site',{valorPrevisto:$('sValor').value===''?null:+$('sValor').value,metaCotas:$('sMeta').value===''?null:+$('sMeta').value,cotaFixa:$('sFixa').value===''?null:+$('sFixa').value,cotaAcerto:$('sAcerto').value===''?null:+$('sAcerto').value,metaDezenas:$('sDez').value===''?null:+$('sDez').value,fechaEm:doCampo($('sFecha').value),pagarAte:doCampo($('sPagar').value)}).then(function(){return salvou('msgSite','Salvo. Já aparece no site.')}).catch(function(err){aviso('msgSite',err.message,'erro')})});
+$('fSite').addEventListener('submit',function(e){e.preventDefault();A('/api/admin/site',{valorPrevisto:$('sValor').value===''?null:+$('sValor').value,metaCotas:$('sMeta').value===''?null:+$('sMeta').value,cotaFixa:$('sFixa').value===''?null:+$('sFixa').value,cotaAcerto:$('sAcerto').value===''?null:+$('sAcerto').value,acertoMsg:$('sAcMsg').value,acertoCobrar:$('sAcCobrar').checked,acertoDevolver:$('sAcDev').checked,metaDezenas:$('sDez').value===''?null:+$('sDez').value,fechaEm:doCampo($('sFecha').value),pagarAte:doCampo($('sPagar').value)}).then(function(){return salvou('msgSite','Salvo. Já aparece no site.')}).catch(function(err){aviso('msgSite',err.message,'erro')})});
 $('bReg').onclick=function(){var feito=!(d.site&&d.site.registradoEm);A('/api/admin/registrado',{feito:feito}).then(function(){aviso('msgReg',feito?'Marcado. O site já avisa todo mundo para retirar o recibo.':'Desmarcado. O aviso saiu do site.','bom');return carrega()}).catch(function(err){aviso('msgReg',err.message,'erro')})};
 $('recArq').addEventListener('change',function(){
  var fs=Array.prototype.slice.call($('recArq').files),i=0;if(!fs.length)return;
