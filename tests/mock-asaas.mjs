@@ -16,6 +16,16 @@ http.createServer(async (req, res) => {
     }
     if (p === '/_recibo') { st.pays[b.payId].transactionReceiptUrl = b.url; return send(res, 200, {}); }
     if (p === '/_refund') { st.pays[b.payId].status = 'REFUNDED'; return send(res, 200, { hook: await notify('PAYMENT_REFUNDED', b.payId) }); }
+    // Estorno com a lista "refunds" (parcial ou integral). O Asaas não documenta o status da cobrança depois de um estorno parcial,
+    // então o teste escolhe: payStatus (status da cobrança), status (do estorno), event, reduzValor (cobrança passa a mostrar o valor já reduzido).
+    if (p === '/_estorno') {
+      const y = st.pays[b.payId];
+      (y.refunds ||= []).push({ dateCreated: '2030-01-01 10:00:00', status: b.status || 'DONE', value: b.value, description: null, transactionReceiptUrl: null });
+      if (b.payStatus) y.status = b.payStatus;
+      if (b.reduzValor) y.value = Math.round((y.value - b.value) * 100) / 100;
+      return send(res, 200, { hook: b.notify === false ? null : await notify(b.event || 'PAYMENT_PARTIALLY_REFUNDED', b.payId) });
+    }
+    if (p === '/_estorno/status') { const y = st.pays[b.payId]; y.refunds[b.i].status = b.status; if (b.payStatus) y.status = b.payStatus; return send(res, 200, { hook: await notify(b.event || 'PAYMENT_REFUND_DENIED', b.payId) }); }
     if (p === '/_notify') return send(res, 200, { hook: await notify(b.event, b.payId, b.token) });
   }
   st.log.push(m + ' ' + req.url);

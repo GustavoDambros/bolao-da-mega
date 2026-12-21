@@ -120,9 +120,12 @@ Por baixo:
 - Quando o Pix cai, o Asaas chama `/api/asaas/webhook`. O site confere o token, busca a cobrança no Asaas e marca o pago se o total recebido cobre o valor devido. Estorno desmarca. Avisos de outras cobranças da sua conta são ignorados.
 - Se o aviso não chegar, a página do participante consulta o Asaas de tempos em tempos e o painel tem o botão "Conferir pagamentos agora".
 - "Marcar pago" à mão continua valendo e nunca é desfeito pelo Asaas.
+- Estorno parcial: o site soma os itens de `refunds` da cobrança (menos os cancelados) e considera o recebido menos o devolvido. Se o que sobrou ainda cobre o valor devido, a pessoa continua paga e com os mesmos números de cota. Útil quando o valor da cota cai depois que parte do grupo já pagou.
 - Tarifas dependem da sua conta no Asaas. O painel mostra o valor líquido e a tarifa de cada pagamento.
 
 Para testar no sandbox, use `ASAAS_URL` = `https://api-sandbox.asaas.com/v3` e uma chave de homologação.
+
+Quem instalou antes do tratamento de estorno parcial precisa rodar uma vez `npx wrangler d1 execute bolao --remote --command "ALTER TABLE pagamentos ADD COLUMN estornado_centavos INTEGER NOT NULL DEFAULT 0"` e refazer a ligação com o Asaas no painel, para o aviso incluir os eventos de estorno parcial.
 
 ## Rodando na sua máquina
 

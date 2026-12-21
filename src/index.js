@@ -189,6 +189,18 @@ const numerosDe = async (env, pid) => (await env.DB.prepare('SELECT n FROM numer
 // ---------- Asaas (Pix com confirmação automática) ----------
 // Ligado quando existe o secret ASAAS_API_KEY. Sem ele, vale o Pix estático da PIX_CHAVE.
 const PAGOS = ['RECEIVED', 'CONFIRMED'];
+const EM_ESTORNO = ['REFUNDED', 'REFUND_REQUESTED', 'REFUND_IN_PROGRESS'];
+// O que guardar de uma cobrança do Asaas. Estornos vêm na lista "refunds" e o valor original da cobrança não muda:
+// conta como devolvido tudo o que não foi cancelado (concluído ou em andamento). Num estorno parcial o resto continua
+// recebido, seja qual for o status que o Asaas dê à cobrança; por isso ele é guardado como RECEIVED com o valor devolvido ao lado.
+function resumoPagamento(pay) {
+  const valor = Math.round(Number(pay.value || 0) * 100);
+  const lista = Array.isArray(pay.refunds) ? pay.refunds : [];
+  const estornado = lista.filter((x) => x && x.status !== 'CANCELLED').reduce((t, x) => t + Math.max(0, Math.round(Number(x.value || 0) * 100)), 0);
+  let status = pay.deleted ? 'DELETED' : String(pay.status || '');
+  if (EM_ESTORNO.includes(status) && estornado > 0 && estornado < valor) status = 'RECEIVED';
+  return { valor, estornado, status };
+}
 const INTERVALO_CONFERE = 120_000;
 const asaasAtivo = (env) => !!env.ASAAS_API_KEY;
 async function asaas(env, metodo, caminho, corpo) {
@@ -235,11 +247,12 @@ async function cobrancaDe(env, part, valor) {
 }
 const apagarQr = (env, id) => asaas(env, 'DELETE', '/pix/qrCodes/static/' + encodeURIComponent(id)).catch((e) => console.error('apagar QR', e.message));
 // Marca (ou desmarca, em caso de estorno) o pago de quem foi confirmado pelo Asaas. Quem o organizador marcou à mão não é alterado.
+// Vale o recebido menos o devolvido: um estorno parcial que ainda cobre o devido não tira o pago nem o número da cota.
 async function recalcular(env, pid) {
   const p = await env.DB.prepare('SELECT * FROM participantes WHERE id=?').bind(pid).first();
   if (!p) return;
   const devido = Math.round(valorDe(p.cotas, await lerEstado(env)) * 100);
-  const s = await env.DB.prepare("SELECT COALESCE(SUM(valor_centavos),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(pid).first();
+  const s = await env.DB.prepare("SELECT COALESCE(SUM(MAX(valor_centavos-estornado_centavos,0)),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(pid).first();
   const recebido = Number(s.t);
   if (!p.pago && devido > 0 && recebido >= devido) await env.DB.prepare("UPDATE participantes SET pago=1, pago_em=?, pago_via='asaas' WHERE id=?").bind(agora(), pid).run();
   else if (p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL WHERE id=?').bind(pid).run();
@@ -251,9 +264,15 @@ const reciboOk = (u) => { try { const x = new URL(String(u || '')); return x.pro
 async function registrarPagamento(env, pay, cob) {
   if (!cob && pay.pixQrCodeId) cob = await env.DB.prepare('SELECT * FROM cobrancas WHERE qr_id=?').bind(String(pay.pixQrCodeId)).first();
   if (!cob || !pay.id) return false; // cobrança de outra coisa na mesma conta Asaas
-  const status = pay.deleted ? 'DELETED' : String(pay.status || '');
-  await env.DB.prepare('INSERT INTO pagamentos (payment_id,qr_id,participante_id,valor_centavos,status,em,recibo_url,liquido_centavos) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(payment_id) DO UPDATE SET valor_centavos=excluded.valor_centavos, status=excluded.status, em=excluded.em, recibo_url=COALESCE(excluded.recibo_url, pagamentos.recibo_url), liquido_centavos=COALESCE(excluded.liquido_centavos, pagamentos.liquido_centavos)')
-    .bind(String(pay.id), cob.qr_id, cob.participante_id, Math.round(Number(pay.value || 0) * 100), status, agora(), reciboOk(pay.transactionReceiptUrl), Number(pay.netValue) > 0 ? Math.round(Number(pay.netValue) * 100) : null).run();
+  const { valor, estornado, status } = resumoPagamento(pay);
+  // Com estorno, o valor guardado é o maior já visto (o original) e o líquido é o do recebimento: assim nada é descontado duas vezes
+  // se o Asaas passar a mostrar a cobrança já reduzida, e a tarifa continua sendo a do pagamento.
+  await env.DB.prepare(`INSERT INTO pagamentos (payment_id,qr_id,participante_id,valor_centavos,status,em,recibo_url,liquido_centavos,estornado_centavos) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(payment_id) DO UPDATE SET
+      valor_centavos=CASE WHEN excluded.estornado_centavos>0 THEN MAX(pagamentos.valor_centavos, excluded.valor_centavos) ELSE excluded.valor_centavos END,
+      status=excluded.status, em=excluded.em, estornado_centavos=excluded.estornado_centavos,
+      recibo_url=COALESCE(excluded.recibo_url, pagamentos.recibo_url),
+      liquido_centavos=CASE WHEN excluded.estornado_centavos>0 THEN COALESCE(pagamentos.liquido_centavos, excluded.liquido_centavos) ELSE COALESCE(excluded.liquido_centavos, pagamentos.liquido_centavos) END`)
+    .bind(String(pay.id), cob.qr_id, cob.participante_id, valor, status, agora(), reciboOk(pay.transactionReceiptUrl), Number(pay.netValue) > 0 ? Math.round(Number(pay.netValue) * 100) : null, estornado).run();
   await recalcular(env, cob.participante_id);
   return true;
 }
@@ -484,7 +503,7 @@ async function api(req, env, url, ctx) {
     const est = await lerEstado(env);
 
     if (p === '/api/admin/estado' && m === 'GET') {
-      const { results } = await env.DB.prepare("SELECT p.id,p.token,p.nome,p.telefone,p.cotas,p.pago,p.pago_em,p.pago_via,p.manual,p.organizador,p.entregue_em,p.setor,p.indicado_por,p.acesso_tel_em,p.pix_liberado,p.criado_em,c.em AS comp_em,(SELECT COALESCE(SUM(g.valor_centavos),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS asaas_cent,(SELECT COALESCE(SUM(g.valor_centavos-g.liquido_centavos),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.liquido_centavos IS NOT NULL) AS tarifa_cent,(SELECT g.recibo_url FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.recibo_url IS NOT NULL ORDER BY g.em DESC LIMIT 1) AS recibo_asaas FROM participantes p LEFT JOIN comprovantes c ON c.participante_id=p.id ORDER BY p.organizador DESC, p.cotas DESC, p.nome COLLATE NOCASE").all();
+      const { results } = await env.DB.prepare("SELECT p.id,p.token,p.nome,p.telefone,p.cotas,p.pago,p.pago_em,p.pago_via,p.manual,p.organizador,p.entregue_em,p.setor,p.indicado_por,p.acesso_tel_em,p.pix_liberado,p.criado_em,c.em AS comp_em,(SELECT COALESCE(SUM(MAX(g.valor_centavos-g.estornado_centavos,0)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS asaas_cent,(SELECT COALESCE(SUM(MIN(g.estornado_centavos,g.valor_centavos)),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED')) AS estornado_cent,(SELECT COALESCE(SUM(g.valor_centavos-g.liquido_centavos),0) FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.liquido_centavos IS NOT NULL) AS tarifa_cent,(SELECT g.recibo_url FROM pagamentos g WHERE g.participante_id=p.id AND g.status IN ('RECEIVED','CONFIRMED') AND g.recibo_url IS NOT NULL ORDER BY g.em DESC LIMIT 1) AS recibo_asaas FROM participantes p LEFT JOIN comprovantes c ON c.participante_id=p.id ORDER BY p.organizador DESC, p.cotas DESC, p.nome COLLATE NOCASE").all();
       const cfg = (await lerCfg(env, 'asaas')) || {};
       const nums = {};
       for (const x of (await env.DB.prepare('SELECT n,participante_id FROM numeros ORDER BY n').all()).results) (nums[x.participante_id] ||= []).push(x.n);
@@ -493,7 +512,7 @@ async function api(req, env, url, ctx) {
         asaas: { ativo: asaasAtivo(env), conectado: !!cfg.webhookToken, em: cfg.em || null },
         pagamentoFechado: pagamentoFechado(est, await lerSite(env)),
         site: await lerSite(env), recibos: await idsRecibos(env), listaSetores: setoresDe(env),
-        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), asaasRecebido: Number(r.asaas_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
+        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), asaasRecebido: Number(r.asaas_cent) / 100, asaasEstornado: Number(r.estornado_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
       });
     }
     const mra = p.match(/^\/api\/admin\/recibo\/([a-f0-9]{16})$/);
@@ -605,7 +624,7 @@ async function api(req, env, url, ctx) {
           if (!key) return erro('Sua conta Asaas não tem chave Pix ativa. Crie uma chave no Asaas (Pix > Minhas chaves) e tente de novo.');
           const alvo = (env.SITE_URL || url.origin) + '/api/asaas/webhook';
           const token = tokenWebhook();
-          const eventos = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_REFUNDED', 'PAYMENT_DELETED'];
+          const eventos = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_REFUND_IN_PROGRESS', 'PAYMENT_REFUND_DENIED', 'PAYMENT_DELETED'];
           const ja = ((await asaas(env, 'GET', '/webhooks?limit=100')).data || []).find((w) => w.url === alvo);
           const base = { name: semAcentoSimples(evento(env).titulo), url: alvo, enabled: true, interrupted: false, authToken: token, sendType: 'SEQUENTIALLY', events: eventos };
           const w = ja ? await asaas(env, 'PUT', '/webhooks/' + encodeURIComponent(ja.id), base) : await asaas(env, 'POST', '/webhooks', { ...base, email, apiVersion: 3 });
@@ -614,14 +633,15 @@ async function api(req, env, url, ctx) {
         }
         if (p === '/api/admin/asaas/conferir') {
           const { results: cobs } = await env.DB.prepare('SELECT * FROM cobrancas').all();
-          const { results: pags } = await env.DB.prepare('SELECT payment_id,status FROM pagamentos').all();
-          const porQr = new Map(cobs.map((c) => [c.qr_id, c])), visto = new Map(pags.map((g) => [g.payment_id, g.status]));
+          const { results: pags } = await env.DB.prepare('SELECT payment_id,status,estornado_centavos FROM pagamentos').all();
+          const porQr = new Map(cobs.map((c) => [c.qr_id, c])), visto = new Map(pags.map((g) => [g.payment_id, g.status + '/' + g.estornado_centavos]));
           let novos = 0;
           for (let off = 0; off < 500; off += 100) {
             const r = await asaas(env, 'GET', '/payments?billingType=PIX&limit=100&offset=' + off);
             for (const pay of r.data || []) {
               const cob = porQr.get(String(pay.pixQrCodeId || ''));
-              if (!cob || visto.get(String(pay.id)) === (pay.deleted ? 'DELETED' : String(pay.status || ''))) continue;
+              const rs = resumoPagamento(pay);
+              if (!cob || visto.get(String(pay.id)) === rs.status + '/' + rs.estornado) continue;
               if (await registrarPagamento(env, pay, cob)) novos++;
             }
             if (!r.hasMore) break;

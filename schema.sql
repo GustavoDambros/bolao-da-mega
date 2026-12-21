@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS pagamentos (
   em INTEGER NOT NULL,
   recibo_url TEXT,
   liquido_centavos INTEGER,
-  recibo_tent INTEGER NOT NULL DEFAULT 0
+  recibo_tent INTEGER NOT NULL DEFAULT 0,
+  estornado_centavos INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_pag_part ON pagamentos(participante_id);
 
