@@ -101,6 +101,9 @@ async function totalCotas(env, excetoId = '') {
   return { t: Number(r.t), n: Number(r.n) };
 }
 const valorDe = (cotas, est) => (est.fase === 'pagamento' ? Math.round(cotas * est.valorCota * 100) / 100 : 0);
+// Valor de acerto: quando a cota mudou no meio do caminho, é o valor final que todos devem ter pago por cota (site.cotaAcerto).
+// Serve para o painel mostrar quanto cobrar de quem pagou menos e quanto devolver a quem pagou mais. Sem ele, vale o valor da cota.
+const acertoCent = (cotas, est, site) => Math.round(cotas * (Number(site?.cotaAcerto) > 0 ? Number(site.cotaAcerto) : est.fase === 'pagamento' ? est.valorCota : 0) * 100);
 // Quanto a pessoa realmente pagou, em centavos. Pelo Asaas: o que entrou, menos o devolvido. Marcada à mão: o valor anotado
 // na hora (pago_centavos); sem anotação, o valor da cota de hoje. Assim, se a cota muda depois, quem pagou R$ 49 continua em R$ 49.
 const pagoCent = (p, asaasCent, est) => (p.pago_via === 'asaas' ? Number(asaasCent || 0) : p.pago_centavos ?? Math.round(valorDe(p.cotas, est) * 100));
@@ -111,7 +114,7 @@ async function lerCfg(env, k) {
 const salvarCfg = (env, k, v) => env.DB.prepare('INSERT INTO config(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, JSON.stringify(v)).run();
 
 // ---------- extras do site: meta, prazos, jogos registrados e resultado ----------
-const SITE0 = { valorPrevisto: null, cotaFixa: null, metaCotas: null, metaDezenas: null, fechaEm: null, pagarAte: null, jogos: null, sorteio: null, registradoEm: null };
+const SITE0 = { valorPrevisto: null, cotaFixa: null, cotaAcerto: null, metaCotas: null, metaDezenas: null, fechaEm: null, pagarAte: null, jogos: null, sorteio: null, registradoEm: null };
 const lerSite = async (env) => ({ ...SITE0, ...((await lerCfg(env, 'site')) || {}) });
 // data em milissegundos; null apaga; undefined = inválida
 const lerData = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) && n > 1.7e12 && n < 2.1e12 ? Math.floor(n) : undefined; };
@@ -259,11 +262,14 @@ const apagarQr = (env, id) => asaas(env, 'DELETE', '/pix/qrCodes/static/' + enco
 async function recalcular(env, pid, saiuDinheiro = false) {
   const p = await env.DB.prepare('SELECT * FROM participantes WHERE id=?').bind(pid).first();
   if (!p) return;
-  const devido = Math.round(valorDe(p.cotas, await lerEstado(env)) * 100);
+  const est = await lerEstado(env);
+  const devido = Math.round(valorDe(p.cotas, est) * 100);
+  // para tirar o pago depois de um estorno vale o menor entre o valor da cota e o valor de acerto: devolver até o acerto não desmarca ninguém
+  const piso = Math.min(devido, acertoCent(p.cotas, est, await lerSite(env)));
   const s = await env.DB.prepare("SELECT COALESCE(SUM(MAX(valor_centavos-estornado_centavos,0)),0) AS t FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED')").bind(pid).first();
   const recebido = Number(s.t);
   if (!p.pago && devido > 0 && recebido >= devido) await env.DB.prepare("UPDATE participantes SET pago=1, pago_em=?, pago_via='asaas', pago_centavos=NULL WHERE id=?").bind(agora(), pid).run();
-  else if (saiuDinheiro && p.pago && p.pago_via === 'asaas' && recebido < devido) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL, pago_centavos=NULL WHERE id=?').bind(pid).run();
+  else if (saiuDinheiro && p.pago && p.pago_via === 'asaas' && recebido < piso) await env.DB.prepare('UPDATE participantes SET pago=0, pago_em=NULL, pago_via=NULL, pago_centavos=NULL WHERE id=?').bind(pid).run();
   else return;
   await ajustarNumeros(env, pid);
 }
@@ -528,12 +534,13 @@ async function api(req, env, url, ctx) {
       const cfg = (await lerCfg(env, 'asaas')) || {};
       const nums = {};
       for (const x of (await env.DB.prepare('SELECT n,participante_id FROM numeros ORDER BY n').all()).results) (nums[x.participante_id] ||= []).push(x.n);
+      const siteAdm = await lerSite(env);
       return json({
         ...est, siteUrl: env.SITE_URL, maxCotas: MAX_COTAS,
         asaas: { ativo: asaasAtivo(env), conectado: !!cfg.webhookToken, em: cfg.em || null },
         pagamentoFechado: pagamentoFechado(est, await lerSite(env)),
         site: await lerSite(env), recibos: await idsRecibos(env), listaSetores: setoresDe(env),
-        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), pagoValor: r.pago ? pagoCent(r, r.asaas_cent, est) / 100 : 0, asaasRecebido: Number(r.asaas_cent) / 100, asaasEstornado: Number(r.estornado_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
+        participantes: results.map((r) => ({ ...r, pago: !!r.pago, manual: !!r.manual, organizador: !!r.organizador, numeros: nums[r.id] || [], valor: valorDe(r.cotas, est), pagoValor: r.pago ? pagoCent(r, r.asaas_cent, est) / 100 : 0, acerto: acertoCent(r.cotas, est, siteAdm) / 100, asaasRecebido: Number(r.asaas_cent) / 100, asaasEstornado: Number(r.estornado_cent) / 100, asaasTarifa: Number(r.tarifa_cent) / 100, pix: est.fase === 'pagamento' && !asaasAtivo(env) ? pix(env, valorDe(r.cotas, est)) : null })).sort(ordemLista),
       });
     }
     const mra = p.match(/^\/api\/admin\/recibo\/([a-f0-9]{16})$/);
@@ -568,7 +575,9 @@ async function api(req, env, url, ctx) {
       // valor fixo da cota: se o campo não vier, fica como está
       const cf = b.cotaFixa === undefined ? site.cotaFixa : b.cotaFixa === null || b.cotaFixa === '' ? null : Number(b.cotaFixa);
       if (cf !== null && !(cf >= 7 && cf <= 1000)) return erro('O valor fixo da cota fica entre R$ 7 e R$ 1.000.');
-      await salvarCfg(env, 'site', { ...site, valorPrevisto: v === null ? null : Math.round(v * 100) / 100, cotaFixa: cf === null ? null : Math.round(cf * 100) / 100, metaCotas: mc, metaDezenas: md, fechaEm: f, pagarAte: g });
+      const ca = b.cotaAcerto === undefined ? site.cotaAcerto ?? null : b.cotaAcerto === null || b.cotaAcerto === '' ? null : Number(b.cotaAcerto);
+      if (ca !== null && !(ca >= 7 && ca <= 1000)) return erro('O valor de acerto da cota fica entre R$ 7 e R$ 1.000.');
+      await salvarCfg(env, 'site', { ...site, valorPrevisto: v === null ? null : Math.round(v * 100) / 100, cotaFixa: cf === null ? null : Math.round(cf * 100) / 100, cotaAcerto: ca === null ? null : Math.round(ca * 100) / 100, metaCotas: mc, metaDezenas: md, fechaEm: f, pagarAte: g });
       return json({ ok: true });
     }
     // libera (ou bloqueia de novo) o Pix de uma pessoa depois do prazo de pagamento
@@ -680,7 +689,7 @@ async function api(req, env, url, ctx) {
       if (!asaasAtivo(env)) return erro('A devolução pelo painel só funciona com o Asaas ligado.');
       const part = await env.DB.prepare('SELECT id,nome,cotas,pago,pago_via FROM participantes WHERE id=?').bind(String(b.id || '')).first();
       if (!part || !part.pago || part.pago_via !== 'asaas' || est.fase !== 'pagamento') return erro('Só dá para devolver a quem pagou pelo Asaas.');
-      const devido = Math.round(valorDe(part.cotas, est) * 100);
+      const devido = acertoCent(part.cotas, est, await lerSite(env)); // com valor de acerto definido, devolve o que passou dele
       const { results: pags } = await env.DB.prepare("SELECT * FROM pagamentos WHERE participante_id=? AND status IN ('RECEIVED','CONFIRMED') ORDER BY em DESC").bind(part.id).all();
       const sobra = pags.reduce((t, g) => t + Math.max(g.valor_centavos - g.estornado_centavos, 0), 0) - devido;
       if (sobra <= 0) return erro('Essa pessoa não pagou nada a mais: não há o que devolver.');
