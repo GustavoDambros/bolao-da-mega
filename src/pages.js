@@ -487,7 +487,12 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
    <div><h2>Ranking dos setores</h2><p class="note" id="setNota" style="margin-top:4px"></p></div>
    <ol class="rank" id="setLista"></ol>
   </section>
-  <section class="card stack">
+  <section class="card stack s" id="cardConta" hidden>
+   <h2>Números e cotas</h2>
+   <p>Os números dos jogos e as cotas de cada pessoa aparecem só para quem está no bolão.</p>
+   <div class="row"><button type="button" id="bContaEntrar">Entrar com o WhatsApp</button></div>
+  </section>
+  <section class="card stack" id="cardLista">
    <div><h2>Quem está no bolão</h2><p class="note" id="resumo" style="margin-top:4px">Carregando…</p></div>
    <ul class="list" id="lista"></ul>
   </section>
@@ -553,13 +558,13 @@ manifesto();
 
 function pintaEstado(){
  if(!est)return;
- var st=est.site||{},sor=st.sorteio,pg=est.fase==='pagamento',ps=est.participantes,tot=est.totalCotas,pagos=ps.filter(function(p){return p.pago}).length;
- $('nPess').textContent=ps.length;$('nCot').textContent=tot;
+ var st=est.site||{},sor=st.sorteio,pg=est.fase==='pagamento',ps=est.participantes,oc=!!est.oculto,np=oc?est.totalPessoas:ps.length,tot=est.totalCotas,pagos=oc?est.totalPagos:ps.filter(function(p){return p.pago}).length;
+ $('nPess').textContent=np;mostra('cardConta',oc);mostra('cardLista',!oc);$('nCot').textContent=tot;
  $('vCota').textContent=pg?brl(st.cotaAcerto>0?st.cotaAcerto:est.valorCota):'a definir';
  $('tLim').textContent=pg?'cotas fechadas':'até '+est.maxCotas+' cotas';
- $('barI').style.width=(pg?(ps.length?Math.round(100*pagos/ps.length):0):Math.min(100,Math.round(100*tot/est.maxCotas)))+'%';
+ $('barI').style.width=(pg?(np?Math.round(100*pagos/np):0):Math.min(100,Math.round(100*tot/est.maxCotas)))+'%';
  $('chip').textContent=sor?'Sorteio realizado':pg?'Pagamento aberto':'Inscrições abertas';$('chip').className='chip'+(pg?' pg':'');
- $('faseTxt').textContent=sor?'O resultado está logo abaixo.':pg?'Cotas fechadas e jogos escolhidos. '+pl(pagos,'pessoa já pagou','pessoas já pagaram')+' de '+ps.length+'.':(st.cotaFixa>0?'Cada cota custa '+brl(st.cotaFixa)+'. O Pix aparece quando o organizador fechar as cotas e escolher os jogos.':'O valor da cota sai quando o organizador fechar as cotas e escolher os jogos.'+(st.valorPrevisto>0?' Não passa de '+brl(Math.floor(st.valorPrevisto)+1)+' e pode ser menos: depende do número de cotas.':''));
+ $('faseTxt').textContent=sor?'O resultado está logo abaixo.':pg?'Cotas fechadas e jogos escolhidos. '+pl(pagos,'pessoa já pagou','pessoas já pagaram')+' de '+np+'.':(st.cotaFixa>0?'Cada cota custa '+brl(st.cotaFixa)+'. O Pix aparece quando o organizador fechar as cotas e escolher os jogos.':'O valor da cota sai quando o organizador fechar as cotas e escolher os jogos.'+(st.valorPrevisto>0?' Não passa de '+brl(Math.floor(st.valorPrevisto)+1)+' e pode ser menos: depende do número de cotas.':''));
  var fx=st.cotaFixa>0?st.cotaFixa:0;
  $('regraValor').textContent=fx?'A cota tem valor fixo de '+brl(fx)+'.':'O valor da cota é o custo dos jogos dividido pelo total de cotas, arredondado para cima nos centavos.';
  var teto=fx?'Cada cota custa '+brl(fx)+'.':st.valorPrevisto>0?'O valor de cada cota não passa de '+brl(Math.floor(st.valorPrevisto)+1)+' e pode ser menos: depende do número de cotas no fechamento.':'';
@@ -579,7 +584,7 @@ function pintaEstado(){
  if(sor){
   $('resBolas').innerHTML=bolas(sor.dezenas,null,'ouro');
   $('resJogos').innerHTML=js.map(function(j){var a=j.d.filter(function(n){return sor.dezenas.indexOf(n)>=0}).length;if(a>melhor)melhor=a;return '<li><span class="note">Jogo '+j.n+' · <b>'+pl(a,'acerto','acertos')+'</b></span><div class="bolas">'+bolas(j.d,sor.dezenas)+'</div></li>'}).join('');
-  $('resTxt').textContent=sor.premio>0?'O bolão ganhou '+brl(sor.premio)+'! Cada cota leva '+brl(Math.floor(sor.premio*100/tot)/100)+'.':!js.length?'O organizador ainda não registrou aqui os jogos do bolão.':melhor>=4?'O bolão fez '+(melhor===6?'a sena':melhor===5?'a quina':'a quadra')+'! O organizador vai informar o valor do prêmio.':'Não foi dessa vez. O melhor jogo fez '+pl(melhor,'acerto','acertos')+'.';
+  $('resTxt').textContent=sor.premio>0?'O bolão ganhou '+brl(sor.premio)+'! Cada cota leva '+brl(Math.floor(sor.premio*100/tot)/100)+'.':oc?'Entre com o seu WhatsApp para ver os jogos e os acertos.':!js.length?'O organizador ainda não registrou aqui os jogos do bolão.':melhor>=4?'O bolão fez '+(melhor===6?'a sena':melhor===5?'a quina':'a quadra')+'! O organizador vai informar o valor do prêmio.':'Não foi dessa vez. O melhor jogo fez '+pl(melhor,'acerto','acertos')+'.';
  }
  // meta do grupo
  var V=st.valorPrevisto,M=st.metaCotas,D=st.metaDezenas,temMeta=!pg&&!sor&&tot>0&&(V>0||M>0);mostra('cardMeta',temMeta);
@@ -765,7 +770,7 @@ function pintaMax(){
 // etapa do bolão depois que o pagamento abre: pagando -> fechado (prazo venceu) -> numeros (jogos escolhidos) -> feito (registrado na lotérica)
 function etapa(){
  if(!est||est.fase!=='pagamento')return '';
- var st=est.site||{},Q=est.plano?est.plano.jogos:0,ok=(st.jogos||[]).filter(Boolean).length;
+ var st=est.site||{},Q=est.plano?est.plano.jogos:0,ok=est.oculto?st.jogosOcultos||0:(st.jogos||[]).filter(Boolean).length;
  if(st.sorteio)return 'sorteio';
  if(st.registradoEm)return 'feito';
  if(Q>0&&ok>=Q)return 'numeros';
@@ -784,12 +789,12 @@ function relogio(){
  else if(!pg){
   if(alvo){var a0=alvo-Date.now()<=0;cf={ver:true,rel:!a0,rot:a0?'INSCRIÇÕES NO FIM':'AS INSCRIÇÕES FECHAM EM',txt:a0?'O prazo terminou em '+dh(alvo)+'. O organizador vai fechar as cotas e liberar o pagamento a qualquer momento.':'Fecha em '+dh(alvo)+'. Depois disso ninguém mais entra nem muda as cotas, e o Pix de cada pessoa aparece aqui para pagar.'}}
  }else if(et==='pagando'){
-  if(alvo){var ps0=est.participantes,falt=ps0.filter(function(x){return !x.pago}).length;
+  if(alvo){var falt=est.oculto?est.totalPessoas-est.totalPagos:est.participantes.filter(function(x){return !x.pago}).length;
    cf={ver:true,rel:true,rot:'O PAGAMENTO FECHA EM',txt:pagou?'Você já pagou. '+(falt?'Ainda '+(falt===1?'falta 1 pessoa pagar':'faltam '+falt+' pessoas pagarem')+' até '+dh(alvo)+'.':'Todo mundo já pagou.')+' Depois o organizador escolhe os números dos jogos.':(eu?'Pague até '+dh(alvo)+'. Só participa quem estiver como pago.':'Quem se inscreveu tem até '+dh(alvo)+' para pagar.')+' Depois o organizador escolhe os números dos jogos.'}}
  }else if(et==='fechado'){
   cf={ver:true,rel:false,rot:'PAGAMENTO ENCERRADO',txt:'O prazo terminou em '+dh(st.pagarAte)+'. Agora o organizador vai escolher os números dos jogos. Eles aparecem aqui assim que forem escolhidos.'};
  }else if(et==='numeros'){
-  cf={ver:true,rel:false,rot:'NÚMEROS ESCOLHIDOS',txt:'Estes são os jogos do bolão. Agora o organizador vai registrar o bolão na lotérica e avisar aqui quando estiver feito.',jogos:true};
+  cf=est.oculto?{ver:true,rel:false,rot:'NÚMEROS ESCOLHIDOS',txt:'Os números já foram escolhidos. Entre com o seu WhatsApp para ver os jogos.',jogos:false}:{ver:true,rel:false,rot:'NÚMEROS ESCOLHIDOS',txt:'Estes são os jogos do bolão. Agora o organizador vai registrar o bolão na lotérica e avisar aqui quando estiver feito.',jogos:true};
  }
  mostra('contaFecha',cf.ver);
  if(cf.ver){
@@ -807,7 +812,7 @@ function relogio(){
  else q.hidden=true;
 }
 function carrega(){
- api('/api/estado').then(function(d){est=d;pintaEstado()}).catch(function(){if(!est){$('chip').textContent='Sem conexão';$('boxCarrega').textContent='Não consegui carregar. Confira a internet e recarregue a página.'}});
+ api('/api/estado'+(token?'?t='+token:'')).then(function(d){est=d;pintaEstado()}).catch(function(){if(!est){$('chip').textContent='Sem conexão';$('boxCarrega').textContent='Não consegui carregar. Confira a internet e recarregue a página.'}});
  if(token)api('/api/eu?t='+token).then(function(d){eu=d;euOk=true;pintaEu();pintaMax()}).catch(function(e){if(/não encontrado/i.test(e.message)){try{localStorage.removeItem('bolaoToken')}catch(x){}token=null;eu=null;euOk=true;history.replaceState(null,'','/'+location.hash);pintaEu()}});
 }
 function ciclo(){
@@ -824,6 +829,7 @@ $('euCotas').addEventListener('input',function(){$('bCotas').disabled=!eu||+$('e
 mascaraTel($('tel'));mascaraTel($('entTel'));
 $('bConvCopiar').onclick=function(){copiar($('convLink').textContent,$('bConvCopiar'),'Copiar link de convite')};
 function entrou(t){token=t;euOk=false;try{localStorage.setItem('bolaoToken',token);localStorage.removeItem('bolaoConvite')}catch(x){}history.replaceState(null,'','/p/'+token);manifesto();aba('inicio');carrega()}
+$('bContaEntrar').onclick=function(){aba('inicio');$('boxEntrar').open=true;setTimeout(function(){$('boxEntrar').scrollIntoView({block:'center'});$('entTel').focus()},60)};
 $('fEntrar').addEventListener('submit',function(e){
  e.preventDefault();$('bEntrar').disabled=true;aviso('msgEntrar','Procurando…');
  post('/api/entrar',{telefone:$('entTel').value}).then(function(d){aviso('msgEntrar','');entrou(d.token)}).catch(function(err){aviso('msgEntrar',err.message,'erro')}).finally(function(){$('bEntrar').disabled=false});
@@ -1015,6 +1021,8 @@ tr.esc td{background:var(--okBg)}
     <div><label for="sAcMsg">Mensagem do acerto</label><input id="sAcMsg" type="text" maxlength="280" placeholder="ex.: Conseguimos mais 1 jogo! A cota ficou em R$ 51."><p class="note" style="margin-top:4px">Aparece no link de quem tem diferença a pagar e na mensagem de WhatsApp.</p>
      <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-weight:400"><input type="checkbox" id="sAcCobrar" style="width:auto;margin-top:3px"> <span>Cobrar pelo site a diferença de quem pagou menos (aparece o Pix do complemento no link da pessoa)</span></label>
      <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:400"><input type="checkbox" id="sAcDev" style="width:auto;margin-top:3px"> <span>Avisar no link de quem pagou mais que há um valor para receber de volta com você</span></label></div>
+    <div><b style="font-size:15px">Quem vê os jogos e as cotas</b>
+     <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:400"><input type="checkbox" id="sConta" style="width:auto;margin-top:3px"> <span>Mostrar os números dos jogos, as cotas e a lista de pessoas só para quem tem conta. Visitante vê apenas os totais.</span></label></div>
     <div><label for="sMeta">Meta de cotas</label><input id="sMeta" type="number" min="2" max="100" step="1" inputmode="numeric" placeholder="ex.: 61"><p class="note" style="margin-top:4px">Uma meta só. Não é usada se você escolher "Metas por jogos" ao lado.</p></div>
     <div><label for="sDez">Metas por jogos de</label><select id="sDez"><option value="">Não usar</option><option value="6">6 dezenas</option><option value="7">7 dezenas</option><option value="8">8 dezenas</option><option value="9">9 dezenas</option><option value="10">10 dezenas</option><option value="11">11 dezenas</option><option value="12">12 dezenas</option></select><p class="note" style="margin-top:4px">O site mostra uma meta para cada jogo a mais, com as cotas que faltam e o valor por cota, até encher o bolão.</p></div>
     <div><label for="sFecha">Inscrições até</label><input id="sFecha" type="datetime-local"><p class="note" style="margin-top:4px">Só informa e mostra a contagem. As inscrições encerram quando você escolhe os jogos.</p></div>
@@ -1151,7 +1159,7 @@ function paraCampo(ms){if(!ms)return '';var t=new Date(ms);return t.getFullYear(
 function doCampo(v){return v?new Date(v).getTime():null}
 function preenche(){
  if(cheio)return;cheio=true;var st=d.site||{};
- $('sValor').value=st.valorPrevisto||'';$('sMeta').value=st.metaCotas||'';$('sFixa').value=st.cotaFixa||'';$('sAcerto').value=st.cotaAcerto||'';$('sAcMsg').value=st.acertoMsg||'';$('sAcCobrar').checked=!!st.acertoCobrar;$('sAcDev').checked=!!st.acertoDevolver;$('sDez').value=st.metaDezenas||'';$('sFecha').value=paraCampo(st.fechaEm);$('sPagar').value=paraCampo(st.pagarAte);
+ $('sValor').value=st.valorPrevisto||'';$('sMeta').value=st.metaCotas||'';$('sFixa').value=st.cotaFixa||'';$('sAcerto').value=st.cotaAcerto||'';$('sAcMsg').value=st.acertoMsg||'';$('sAcCobrar').checked=!!st.acertoCobrar;$('sAcDev').checked=!!st.acertoDevolver;$('sConta').checked=!!st.soConta;$('sDez').value=st.metaDezenas||'';$('sFecha').value=paraCampo(st.fechaEm);$('sPagar').value=paraCampo(st.pagarAte);
  $('rDez').value=st.sorteio?st.sorteio.dezenas.map(d2).join(' '):'';$('rPremio').value=st.sorteio&&st.sorteio.premio?st.sorteio.premio:'';
 }
 function salvou(id,txt){cheio=false;aviso(id,txt,'bom');return carrega()}
@@ -1322,7 +1330,7 @@ $('bUltTodos').onclick=function(){ultTodos=!ultTodos;if(d)pinta()};
 $('bSite').onclick=function(){copiar(d.siteUrl,$('bSite'),'Copiar link do site')};
 $('fAsaas').addEventListener('submit',function(e){e.preventDefault();$('bAsaas').disabled=true;aviso('msgAsaas','Ligando…');A('/api/admin/asaas/conectar',{email:$('asaasEmail').value}).then(function(){aviso('msgAsaas','Pronto, confirmação automática ligada.','bom');$('asaasDet').open=false;return carrega()}).catch(function(err){aviso('msgAsaas',err.message,'erro')}).finally(function(){$('bAsaas').disabled=false})});
 $('bConferir').onclick=function(){aviso('msgAsaas','Conferindo…');A('/api/admin/asaas/conferir',{}).then(function(r){aviso('msgAsaas',r.novos?r.novos+' pagamento(s) atualizado(s).':'Nada novo no Asaas.','bom');return carrega()}).catch(function(err){aviso('msgAsaas',err.message,'erro')})};
-$('fSite').addEventListener('submit',function(e){e.preventDefault();A('/api/admin/site',{valorPrevisto:$('sValor').value===''?null:+$('sValor').value,metaCotas:$('sMeta').value===''?null:+$('sMeta').value,cotaFixa:$('sFixa').value===''?null:+$('sFixa').value,cotaAcerto:$('sAcerto').value===''?null:+$('sAcerto').value,acertoMsg:$('sAcMsg').value,acertoCobrar:$('sAcCobrar').checked,acertoDevolver:$('sAcDev').checked,metaDezenas:$('sDez').value===''?null:+$('sDez').value,fechaEm:doCampo($('sFecha').value),pagarAte:doCampo($('sPagar').value)}).then(function(){return salvou('msgSite','Salvo. Já aparece no site.')}).catch(function(err){aviso('msgSite',err.message,'erro')})});
+$('fSite').addEventListener('submit',function(e){e.preventDefault();A('/api/admin/site',{valorPrevisto:$('sValor').value===''?null:+$('sValor').value,metaCotas:$('sMeta').value===''?null:+$('sMeta').value,cotaFixa:$('sFixa').value===''?null:+$('sFixa').value,cotaAcerto:$('sAcerto').value===''?null:+$('sAcerto').value,acertoMsg:$('sAcMsg').value,acertoCobrar:$('sAcCobrar').checked,acertoDevolver:$('sAcDev').checked,soConta:$('sConta').checked,metaDezenas:$('sDez').value===''?null:+$('sDez').value,fechaEm:doCampo($('sFecha').value),pagarAte:doCampo($('sPagar').value)}).then(function(){return salvou('msgSite','Salvo. Já aparece no site.')}).catch(function(err){aviso('msgSite',err.message,'erro')})});
 $('bReg').onclick=function(){var feito=!(d.site&&d.site.registradoEm);A('/api/admin/registrado',{feito:feito}).then(function(){aviso('msgReg',feito?'Marcado. O site já avisa todo mundo para retirar o recibo.':'Desmarcado. O aviso saiu do site.','bom');return carrega()}).catch(function(err){aviso('msgReg',err.message,'erro')})};
 $('recArq').addEventListener('change',function(){
  var fs=Array.prototype.slice.call($('recArq').files),i=0;if(!fs.length)return;

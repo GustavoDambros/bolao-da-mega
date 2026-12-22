@@ -115,7 +115,7 @@ async function lerCfg(env, k) {
 const salvarCfg = (env, k, v) => env.DB.prepare('INSERT INTO config(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k, JSON.stringify(v)).run();
 
 // ---------- extras do site: meta, prazos, jogos registrados e resultado ----------
-const SITE0 = { valorPrevisto: null, cotaFixa: null, cotaAcerto: null, acertoCobrar: false, acertoDevolver: false, acertoMsg: '', metaCotas: null, metaDezenas: null, fechaEm: null, pagarAte: null, jogos: null, sorteio: null, registradoEm: null };
+const SITE0 = { valorPrevisto: null, cotaFixa: null, cotaAcerto: null, acertoCobrar: false, acertoDevolver: false, acertoMsg: '', soConta: false, metaCotas: null, metaDezenas: null, fechaEm: null, pagarAte: null, jogos: null, sorteio: null, registradoEm: null };
 const lerSite = async (env) => ({ ...SITE0, ...((await lerCfg(env, 'site')) || {}) });
 // data em milissegundos; null apaga; undefined = inválida
 const lerData = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) && n > 1.7e12 && n < 2.1e12 ? Math.floor(n) : undefined; };
@@ -369,16 +369,20 @@ async function api(req, env, url, ctx) {
 
   // público
   if (p === '/api/estado' && m === 'GET') {
-    const est = await lerEstado(env);
+    const est = await lerEstado(env), site = await lerSite(env);
+    // com "só para quem tem conta" ligado, visitante recebe apenas os totais: nem os números dos jogos, nem nomes, nem cotas de ninguém
+    const oculto = !!site.soConta && !(await porToken(env, url.searchParams.get('t')));
     const { results } = await env.DB.prepare('SELECT nome,cotas,pago,organizador,setor FROM participantes ORDER BY organizador DESC, cotas DESC, nome COLLATE NOCASE').all();
     const porSetor = new Map();
     for (const r of results) if (r.setor) { const x = porSetor.get(r.setor) || { nome: r.setor, cotas: 0, pessoas: 0 }; x.cotas += r.cotas; x.pessoas++; porSetor.set(r.setor, x); }
     return json({
       fase: est.fase, plano: est.plano, valorCota: est.fase === 'pagamento' ? est.valorCota : 0, whatsapp: env.WHATSAPP,
-      site: await lerSite(env), siteUrl: env.SITE_URL, taxas: await lerTaxas(env, ctx), listaSetores: setoresDe(env),
-      setores: [...porSetor.values()].sort((a, b) => b.cotas - a.cotas || b.pessoas - a.pessoas || a.nome.localeCompare(b.nome, 'pt-BR')),
+      site: oculto ? { ...site, jogos: null, jogosOcultos: (site.jogos || []).filter(Boolean).length } : site,
+      siteUrl: env.SITE_URL, taxas: await lerTaxas(env, ctx), listaSetores: setoresDe(env),
+      setores: oculto ? [] : [...porSetor.values()].sort((a, b) => b.cotas - a.cotas || b.pessoas - a.pessoas || a.nome.localeCompare(b.nome, 'pt-BR')),
       maxCotas: MAX_COTAS, totalCotas: results.reduce((s, r) => s + r.cotas, 0),
-      participantes: results.map((r) => ({ nome: nomeCurto(r.nome), cotas: r.cotas, pago: est.fase === 'pagamento' ? !!r.pago : null, organizador: !!r.organizador })).sort(ordemLista),
+      oculto, totalPessoas: results.length, totalPagos: est.fase === 'pagamento' ? results.filter((r) => r.pago).length : 0,
+      participantes: oculto ? [] : results.map((r) => ({ nome: nomeCurto(r.nome), cotas: r.cotas, pago: est.fase === 'pagamento' ? !!r.pago : null, organizador: !!r.organizador })).sort(ordemLista),
     });
   }
   if (p === '/api/inscricao' && m === 'POST') {
@@ -604,11 +608,12 @@ async function api(req, env, url, ctx) {
       const cf = b.cotaFixa === undefined ? site.cotaFixa : b.cotaFixa === null || b.cotaFixa === '' ? null : Number(b.cotaFixa);
       if (cf !== null && !(cf >= 7 && cf <= 1000)) return erro('O valor fixo da cota fica entre R$ 7 e R$ 1.000.');
       const ca = b.cotaAcerto === undefined ? site.cotaAcerto ?? null : b.cotaAcerto === null || b.cotaAcerto === '' ? null : Number(b.cotaAcerto);
+      const soConta = b.soConta === undefined ? !!site.soConta : !!b.soConta; // jogos e cotas só para quem tem conta
       const acCobrar = b.acertoCobrar === undefined ? !!site.acertoCobrar : !!b.acertoCobrar;
       const acDevolver = b.acertoDevolver === undefined ? !!site.acertoDevolver : !!b.acertoDevolver;
       const acMsg = b.acertoMsg === undefined ? site.acertoMsg || '' : String(b.acertoMsg ?? '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 280);
       if (ca !== null && !(ca >= 7 && ca <= 1000)) return erro('O valor de acerto da cota fica entre R$ 7 e R$ 1.000.');
-      await salvarCfg(env, 'site', { ...site, valorPrevisto: v === null ? null : Math.round(v * 100) / 100, cotaFixa: cf === null ? null : Math.round(cf * 100) / 100, cotaAcerto: ca === null ? null : Math.round(ca * 100) / 100, acertoCobrar: acCobrar, acertoDevolver: acDevolver, acertoMsg: acMsg, metaCotas: mc, metaDezenas: md, fechaEm: f, pagarAte: g });
+      await salvarCfg(env, 'site', { ...site, valorPrevisto: v === null ? null : Math.round(v * 100) / 100, cotaFixa: cf === null ? null : Math.round(cf * 100) / 100, cotaAcerto: ca === null ? null : Math.round(ca * 100) / 100, acertoCobrar: acCobrar, acertoDevolver: acDevolver, acertoMsg: acMsg, soConta, metaCotas: mc, metaDezenas: md, fechaEm: f, pagarAte: g });
       return json({ ok: true });
     }
     // libera (ou bloqueia de novo) o Pix de uma pessoa depois do prazo de pagamento

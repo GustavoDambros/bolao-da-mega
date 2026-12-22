@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 CFG=tests/wrangler.test.jsonc
 W="node node_modules/wrangler/bin/wrangler.js"
 SUITES=("$@")
-[ ${#SUITES[@]} -eq 0 ] && SUITES=(paginas fluxo numeros recursos recibo-asaas convites-entrar telefone-tarifa liberar-pix cota-fixa estorno-parcial devolver aumento acerto complemento)
+[ ${#SUITES[@]} -eq 0 ] && SUITES=(paginas fluxo numeros recursos recibo-asaas convites-entrar telefone-tarifa liberar-pix cota-fixa estorno-parcial devolver aumento acerto complemento so-conta)
 FALHOU=0
 for s in "${SUITES[@]}"; do
   echo "== $s"

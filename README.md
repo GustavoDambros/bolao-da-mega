@@ -175,6 +175,7 @@ Um detalhe para quem for mexer em `src/pages.js`: o JavaScript do navegador fica
 
 - O link pessoal (`/p/<código>`) é a credencial de cada participante. A entrada pelo WhatsApp é uma conveniência: quem sabe o número de alguém consegue ver o perfil dessa pessoa. Há limite de tentativas por conexão, mas avalie se isso serve para o seu grupo.
 - A lista pública mostra primeiro nome e último sobrenome, cotas e situação do pagamento. Telefones só aparecem no painel.
+- Opção no painel ("Quem vê os jogos e as cotas"): com ela ligada, os números dos jogos, a lista de pessoas, as cotas e o ranking dos setores aparecem só para quem tem conta. O servidor nem envia esses dados a visitantes, que recebem apenas os totais. Desligada por padrão. As fotos dos recibos sempre exigem conta.
 - O painel tem uma senha única. Use uma senha forte e não a compartilhe.
 
 ## Licença
