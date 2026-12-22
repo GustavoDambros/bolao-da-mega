@@ -696,7 +696,7 @@ function pintaEu(){
  mostra('boxDevol',!!dv);
  if(dv){$('devolTxt').textContent='A cota ficou em '+brl(dv.cota)+' e você pagou '+brl(dv.pago)+'. Você tem '+brl(dv.valor)+' para receber de volta. Mande uma mensagem para o organizador para combinar a devolução.';$('bDevolWa').href='https://wa.me/'+eu.whatsapp+'?text='+encodeURIComponent('Oi! Sou '+eu.nome+', do '+CFG.titulo+'. Tenho '+brl(dv.valor)+' para receber de volta.')}
  if(epg&&!pago){
-  $('euValor').textContent=brl(eu.valor);$('euDet').textContent=eu.cotas+' × '+brl(eu.valorCota)+' · '+desc(eu.plano)+(st.cotaAcerto>0&&eu.valorCota>st.cotaAcerto+0.004?'. A cota do bolão ficou em '+brl(st.cotaAcerto)+': quem paga agora paga '+brl(eu.valorCota)+' por cota e recebe '+brl(Math.round((eu.valorCota-st.cotaAcerto)*100)/100)+' por cota de volta do organizador no acerto final.':'');
+  $('euValor').textContent=brl(eu.valor);$('euDet').textContent=eu.cotas+' × '+brl(eu.valorCota)+' · '+desc(eu.plano);
   mostra('pixArea',!!eu.pix);$('pixErro').textContent=eu.pix?'':(eu.pixErro||'');
   if(eu.pix&&$('pixCode').textContent!==eu.pix){$('pixCode').textContent=eu.pix;qr($('pixQr'),eu.pix)}
   mostra('pulso',!!eu.auto&&!!eu.pix);
