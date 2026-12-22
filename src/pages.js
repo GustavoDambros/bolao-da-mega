@@ -811,8 +811,14 @@ function relogio(){
  else if(pg&&lib&&etapa()!=='pagando'){q.hidden=false;q.className='prazoP';q.textContent='O pagamento já foi encerrado, mas o organizador liberou o seu. Pague o quanto antes.'}
  else q.hidden=true;
 }
+// o site foi atualizado com esta página aberta: recarrega, a não ser que a pessoa esteja preenchendo algo
+var verPag='';
+function novaVersao(v){
+ if(!v)return;if(!verPag){verPag=v;return}if(v===verPag)return;
+ var a=document.activeElement;if((a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))||$('nome').value||$('entTel').value)return;
+ location.reload()}
 function carrega(){
- api('/api/estado'+(token?'?t='+token:'')).then(function(d){est=d;pintaEstado()}).catch(function(){if(!est){$('chip').textContent='Sem conexão';$('boxCarrega').textContent='Não consegui carregar. Confira a internet e recarregue a página.'}});
+ api('/api/estado?'+(token?'t='+token:'v=1')).then(function(d){novaVersao(d.versao);est=d;pintaEstado()}).catch(function(){if(!est){$('chip').textContent='Sem conexão';$('boxCarrega').textContent='Não consegui carregar. Confira a internet e recarregue a página.'}});
  if(token)api('/api/eu?t='+token).then(function(d){eu=d;euOk=true;pintaEu();pintaMax()}).catch(function(e){if(/não encontrado/i.test(e.message)){try{localStorage.removeItem('bolaoToken')}catch(x){}token=null;eu=null;euOk=true;history.replaceState(null,'','/'+location.hash);pintaEu()}});
 }
 function ciclo(){

@@ -364,6 +364,18 @@ async function autorizado(req, env) {
   return igual(req.headers.get('x-senha') || '', certo);
 }
 
+// identifica a versão da página do site: quando ela muda, as páginas que estavam abertas se atualizam sozinhas
+let versaoMemo = null;
+function versaoPagina(env, url) {
+  if (!versaoMemo) {
+    const t = paginaPublica(env.SITE_URL || url.origin, evento(env));
+    let h = 5381;
+    for (let i = 0; i < t.length; i++) h = (Math.imul(h, 33) ^ t.charCodeAt(i)) >>> 0;
+    versaoMemo = h.toString(36);
+  }
+  return versaoMemo;
+}
+
 async function api(req, env, url, ctx) {
   const p = url.pathname, m = req.method;
 
@@ -371,12 +383,14 @@ async function api(req, env, url, ctx) {
   if (p === '/api/estado' && m === 'GET') {
     const est = await lerEstado(env), site = await lerSite(env);
     // com "só para quem tem conta" ligado, visitante recebe apenas os totais: nem os números dos jogos, nem nomes, nem cotas de ninguém
+    // página aberta antes desta opção existir não diz se tem conta: recebe um erro e continua com o que já mostrava, em vez de zerar
+    if (site.soConta && !url.searchParams.has('t') && !url.searchParams.has('v')) return erro('Atualize a página.', 409);
     const oculto = !!site.soConta && !(await porToken(env, url.searchParams.get('t')));
     const { results } = await env.DB.prepare('SELECT nome,cotas,pago,organizador,setor FROM participantes ORDER BY organizador DESC, cotas DESC, nome COLLATE NOCASE').all();
     const porSetor = new Map();
     for (const r of results) if (r.setor) { const x = porSetor.get(r.setor) || { nome: r.setor, cotas: 0, pessoas: 0 }; x.cotas += r.cotas; x.pessoas++; porSetor.set(r.setor, x); }
     return json({
-      fase: est.fase, plano: est.plano, valorCota: est.fase === 'pagamento' ? est.valorCota : 0, whatsapp: env.WHATSAPP,
+      versao: versaoPagina(env, url), fase: est.fase, plano: est.plano, valorCota: est.fase === 'pagamento' ? est.valorCota : 0, whatsapp: env.WHATSAPP,
       site: oculto ? { ...site, jogos: null, jogosOcultos: (site.jogos || []).filter(Boolean).length } : site,
       siteUrl: env.SITE_URL, taxas: await lerTaxas(env, ctx), listaSetores: setoresDe(env),
       setores: oculto ? [] : [...porSetor.values()].sort((a, b) => b.cotas - a.cotas || b.pessoas - a.pessoas || a.nome.localeCompare(b.nome, 'pt-BR')),
