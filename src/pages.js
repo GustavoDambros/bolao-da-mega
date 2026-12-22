@@ -189,6 +189,7 @@ const ICO = {
   mais: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   resumo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.500"/><rect x="14" y="3" width="7" height="5" rx="1.500"/><rect x="14" y="12" width="7" height="9" rx="1.500"/><rect x="3" y="16" width="7" height="5" rx="1.500"/></svg>',
   jogos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a3 3 0 0 0 0 6v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a3 3 0 0 0 0-6z"/><path d="M14 5v14" stroke-dasharray="2 3"/></svg>',
+  cotas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 5v2.500M3.300 12.800c0-1.800 2-1.800 2 0 0 1-2 1.300-2 2.700h2.200M3.500 17h1.500l-1 1.300c1.300 0 1.300 2-.5 1.700"/></svg>',
   entrega: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10"/></svg>',
 };
 const botaoAba = (id, rotulo, atual, extra = '') => '<button type="button" data-ir="' + id + '"' + (atual ? ' aria-current="page"' : '') + '>' + ICO[id] + '<span>' + rotulo + '</span>' + extra + '</button>';
@@ -916,6 +917,15 @@ tr.esc td{background:var(--okBg)}
 .ponto.on{background:#1faa59}
 .campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .ents{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ctLista{list-style:none;margin:0;padding:0}
+.ctLista li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.ctLista li:last-child{border-bottom:0}
+.ctLista .ctN{flex:0 0 92px;font-weight:800;font-size:17px;line-height:1.2;color:var(--brandInk)}
+.ctLista .ctN small{display:block;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.ctLista .ctQ{flex:1;min-width:0}
+.ctLista .ctQ b{display:block;overflow-wrap:anywhere}
+.ctLista li.ctOk{background:var(--okBg);margin:0 -14px;padding:12px 14px;border-bottom-color:transparent}
+.ctLista button{flex:0 0 auto}
 .ents button.ent{justify-content:space-between;text-align:left;min-height:52px;height:auto;padding:8px 14px;font-weight:600}
 .ents li.entOk{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--okBg);border-radius:12px;padding:8px 14px}
 .duas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
@@ -954,7 +964,7 @@ tr.esc td{background:var(--okBg)}
 </style>
 <div class="top"><div class="wrap"><h1>Painel do bolão</h1><a href="/" target="_blank" rel="noopener">Ver o site</a></div></div>
 <nav class="abas" id="abas" aria-label="Seções do painel" hidden>
- ${botaoAba('resumo', 'Resumo', true)}${botaoAba('jogos', 'Jogos')}${botaoAba('bolao', 'Pessoas')}${botaoAba('entrega', 'Entrega')}${botaoAba('mais', 'Mais')}
+ ${botaoAba('resumo', 'Resumo', true)}${botaoAba('jogos', 'Jogos')}${botaoAba('bolao', 'Pessoas')}${botaoAba('cotas', 'Cotas')}${botaoAba('entrega', 'Entrega')}${botaoAba('mais', 'Mais')}
 </nav>
 <main class="wrap stack conteudo" style="gap:22px;max-width:1080px">
  <form id="fLogin" class="card stack" style="max-width:420px">
@@ -1049,6 +1059,15 @@ tr.esc td{background:var(--okBg)}
    <div class="row"><button type="button" class="sec" id="bSite">Copiar link do site</button><a class="btn wa" id="waDiv" href="#" target="_blank" rel="noopener">Mandar no WhatsApp</a><a class="btn sec" href="/cartaz" target="_blank" rel="noopener">Abrir cartaz para imprimir</a></div>
   </section>
 
+  <section class="aba stack" data-aba="cotas" hidden>
+   <div><h2>Entrega por número da cota</h2><p class="note" style="margin-top:4px" id="ctResumo"></p></div>
+   <div class="filtros" role="group" aria-label="Filtrar entregas"><button type="button" class="sec sm" data-fc="todos" aria-pressed="true">Todas</button><button type="button" class="sec sm" data-fc="falta" aria-pressed="false">Falta entregar</button><button type="button" class="sec sm" data-fc="ok" aria-pressed="false">Entregues</button></div>
+   <input id="ctBusca" type="search" inputmode="search" autocomplete="off" placeholder="Buscar por nome ou número da cota" aria-label="Buscar por nome ou número da cota">
+   <div class="card" style="padding:0 14px;overflow:hidden"><ul class="ctLista" id="ctLista"></ul></div>
+   <p class="note msg" id="msgCt" role="status"></p>
+   <p class="note" id="ctNota"></p>
+  </section>
+
   <section class="aba stack" data-aba="entrega" hidden>
    <div><h2>Depois do pagamento</h2><p class="note" style="margin-top:4px" id="regTxt"></p></div>
    <div class="stack" id="entCorpo" hidden>
@@ -1098,12 +1117,12 @@ tr.esc td{background:var(--okBg)}
 </main>
 <script>
 {
-var ABAS=['resumo','jogos','bolao','entrega','mais'];
+var ABAS=['resumo','jogos','bolao','cotas','entrega','mais'];
 ${cfgJs(c)}
 var PRECO=CFG.precoAposta;
 ${COMUM_JS}
 var senha='';try{senha=sessionStorage.getItem('bolaoSenha')||''}catch(e){}
-var busca='',ultTodos=false,d=null,conf={},confD={},confOp=null,confE=null,filtro='todos',cheio=false,fotos={},recKey=null,jAtual=0,jRasc={},jPlano='';
+var busca='',ctBusca='',ctFiltro='todos',ultTodos=false,d=null,conf={},confD={},confOp=null,confE=null,filtro='todos',cheio=false,fotos={},recKey=null,jAtual=0,jRasc={},jPlano='';
 function opcoes(C,teto,fixa){var out=[];if(C<2)return out;for(var dz=6;dz<=15;dz++)for(var q=1;q<=10;q++){var custo=q*comb(dz,6)*PRECO,vc=fixa||Math.ceil(custo*100/C-1e-9)/100;if(fixa?custo>fixa*C+0.001:(vc<7||vc>teto+0.99))continue;out.push({dezenas:dz,jogos:q,custo:custo,vc:vc,chance:50063860/(q*comb(dz,6))})}out.sort(function(a,b){return a.chance-b.chance||a.vc-b.vc});return out.slice(0,15)}
 // Avisos pelo WhatsApp: a mensagem muda conforme a situação da pessoa e a etapa do bolão. O que já foi enviado fica marcado neste aparelho.
 var avis={};try{avis=JSON.parse(localStorage.getItem('bolaoAvisos')||'{}')||{}}catch(e){}
@@ -1212,6 +1231,19 @@ function pinta(){
  Array.prototype.forEach.call($('tabP').querySelectorAll('select[data-st]'),function(b){b.onchange=function(){var p=por(b.getAttribute('data-st'));b.disabled=true;A('/api/admin/setor',{id:p.id,setor:b.value}).then(function(){aviso('msgP',b.value?p.nome+' agora é do setor '+b.value+'.':p.nome+' ficou sem setor.','bom');return carrega()}).catch(falha)}});
  each('tabP','[data-rm]',function(b,p){if(!conf[p.id]){conf[p.id]=1;pinta();setTimeout(function(){delete conf[p.id];pinta()},4000);return}delete conf[p.id];A('/api/admin/remover',{id:p.id}).then(carrega).catch(falha)});
  each('tabP','[data-cv]',function(b,p){fetch('/api/admin/comprovante/'+p.id,{headers:{'x-senha':senha}}).then(function(r){if(!r.ok)throw new Error('Não achei o comprovante.');return r.blob()}).then(function(bl){var u=URL.createObjectURL(bl);var w=window.open(u,'_blank');if(!w)location.href=u}).catch(function(e){aviso('msgP',e.message,'erro')})});
+ // aba Cotas: lista em ordem de número da cota, para marcar a entrega uma a uma
+ var comN=ps.filter(function(p){return p.pago&&p.numeros&&p.numeros.length}).sort(function(a,b){return a.numeros[0]-b.numeros[0]});
+ var ctEnt=comN.filter(function(p){return p.entregue_em}),ctQ=semAc(ctBusca).trim(),ctDig=/^[0-9]+$/.test(ctQ)?+ctQ:null;
+ var ctVis=comN.filter(function(p){return (ctFiltro==='todos'||(ctFiltro==='ok')===!!p.entregue_em)&&(!ctQ||(ctDig!==null?p.numeros.indexOf(ctDig)>=0:semAc(p.nome).indexOf(ctQ)>=0))});
+ var cotasDe=function(l){return l.reduce(function(t,p){return t+p.numeros.length},0)};
+ $('ctResumo').textContent=!pg?'Aparece depois que você escolher os jogos e as pessoas começarem a pagar: cada cota paga ganha um número.':comN.length?'Entregues: '+cotasDe(ctEnt)+' de '+cotasDe(comN)+' cotas ('+ctEnt.length+' de '+pl(comN.length,'pessoa','pessoas')+'). Toque em "Entregue" ao entregar; dá para desfazer.'+(st.registradoEm?'':' O bolão ainda não está marcado como feito na aba Entrega.'):'Ninguém pagou ainda, então nenhuma cota tem número.';
+ $('ctLista').innerHTML=ctVis.map(function(p){
+  var ns=p.numeros,rot=ns.length===1?String(ns[0]):(ns[ns.length-1]-ns[0]===ns.length-1?ns[0]+'–'+ns[ns.length-1]:nums(ns));
+  return '<li'+(p.entregue_em?' class="ctOk"':'')+'><span class="ctN"><small>'+(ns.length>1?'Cotas':'Cota')+'</small>'+rot+'</span><span class="ctQ"><b>'+esc(p.nome)+'</b><span class="note">'+(p.entregue_em?'entregue em '+dh(p.entregue_em):(p.setor?esc(p.setor):'sem setor')+(conviteDe(p)?' · '+conviteDe(p):''))+'</span></span>'+(p.entregue_em?'<button type="button" class="sec sm" data-cd="'+esc(p.id)+'">Desfazer</button>':'<button type="button" class="sm" data-ce="'+esc(p.id)+'">Entregue</button>')+'</li>'}).join('')||'<li><span class="note">'+(ctQ?'Nada encontrado para "'+esc(ctBusca.trim())+'".':comN.length?'Ninguém neste filtro.':'Nenhuma cota numerada ainda.')+'</span></li>';
+ var semN=ps.length-comN.length;$('ctNota').textContent=pg&&semN>0?(semN===1?'1 pessoa ainda não pagou e não tem':semN+' pessoas ainda não pagaram e não têm')+' cota numerada: aparecem aqui quando pagarem.':'';
+ function ctMarca(b,p,sim){b.disabled=true;p.entregue_em=sim?Date.now():null;pinta();A('/api/admin/entrega',{id:p.id,entregue:sim}).then(function(){aviso('msgCt',sim?'Entrega para '+p.nome+' registrada.':'Entrega para '+p.nome+' desfeita.','bom');return carrega()}).catch(function(e){aviso('msgCt',e.message,'erro');carrega()})}
+ each('ctLista','[data-ce]',function(b,p){ctMarca(b,p,true)});
+ each('ctLista','[data-cd]',function(b,p){ctMarca(b,p,false)});
  // bolão feito e entrega dos recibos
  var reg=!!st.registradoEm;
  $('bReg').disabled=!pg;$('bReg').className=reg?'sec':'gold';$('bReg').textContent=reg?'Desfazer: o bolão ainda não foi feito':'Marcar que o bolão foi feito na lotérica';
@@ -1279,6 +1311,8 @@ $('bJogoLimpar').onclick=function(){
  if(!salvoJ(i)){jRasc[i]=[];aviso('msgJogos','');pintaJogos();return}
  A('/api/admin/jogo',{i:i,dezenas:[]}).then(function(){jRasc[i]=[];return carrega()}).then(function(){aviso('msgJogos','Jogo '+(i+1)+' apagado do site.','bom')}).catch(function(err){aviso('msgJogos',err.message,'erro')});
 };
+$('ctBusca').addEventListener('input',function(){ctBusca=this.value;if(d)pinta()});
+Array.prototype.forEach.call(document.querySelectorAll('[data-fc]'),function(b){b.onclick=function(){ctFiltro=b.dataset.fc;Array.prototype.forEach.call(document.querySelectorAll('[data-fc]'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});if(d)pinta()}});
 Array.prototype.forEach.call(document.querySelectorAll('[data-f]'),function(b){b.onclick=function(){filtro=b.dataset.f;Array.prototype.forEach.call(document.querySelectorAll('[data-f]'),function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});if(d)pinta()}});
 $('teto').addEventListener('input',function(){if(d)pinta()});
 $('bReabrir').onclick=function(){A('/api/admin/reabrir',{}).then(function(){aviso('msgPlano','Inscrições reabertas. O Pix ficou escondido até você escolher os jogos de novo.','bom');return carrega()}).catch(function(e){aviso('msgPlano',e.message,'erro')})};

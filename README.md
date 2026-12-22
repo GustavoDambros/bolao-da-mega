@@ -28,6 +28,7 @@ Roda inteiro em [Cloudflare Workers](https://developers.cloudflare.com/workers/)
 - Devolver pelo Asaas, com um botão, o que alguém pagou a mais
 - Totais de recebimento, tarifas e quem falta pagar
 - Volante para preencher os números de cada jogo, foto dos recibos, controle de entrega das cotas
+- Aba Cotas: lista em ordem de número da cota ("Cotas 1–3: Fulano"), com busca por nome ou número, para marcar a entrega uma a uma
 - Resultado do sorteio: acertos por jogo e prêmio por cota
 - Cartaz com QR Code para imprimir (`/cartaz`)
 
