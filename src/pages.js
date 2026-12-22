@@ -80,6 +80,7 @@ th{font-size:13px;color:var(--mute);font-weight:600}
 .bola.ouro{background:var(--ouro);border:0;color:#201600;width:46px;height:46px;font-size:19px;font-family:var(--display);font-weight:800}
 .jogosL{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
 .jogosL li{display:flex;flex-direction:column;gap:4px}
+.bolas.lin{flex-wrap:nowrap;gap:4px}.bolas.lin .bola{flex:1 1 0;min-width:0;max-width:40px;width:auto;height:auto;aspect-ratio:1;padding:0;font-size:clamp(12px,3.7vw,16px)}
 .recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
 .recs img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
 /* Abas: menu fixo embaixo no celular, barra no topo em telas largas */
@@ -474,7 +475,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
    <p class="note" id="metaNota" style="font-size:13px"></p>
   </section>
   <section class="card stack" id="cardJogos" hidden>
-   <div><h2>Nossos jogos</h2><p class="note" style="margin-top:4px">Números registrados na lotérica.</p></div>
+   <div><h2>Nossos jogos</h2><p class="note" style="margin-top:4px" id="jogosSub"></p></div>
    <ul class="jogosL" id="jogosLista"></ul>
   </section>
   <section class="card stack s" id="blocoRecibos" hidden>
@@ -629,8 +630,8 @@ function pintaEstado(){
   $('setLista').innerHTML=ss.map(function(x,i){var v=ganhou?Math.floor(sor.premio*100*x.cotas/tot)/100:Math.floor(PREMIO*100*x.cotas/tot)/100;return '<li><div class="rl"><span><span class="pos">'+(i+1)+'º</span><b>'+esc(x.nome)+'</b></span><span class="note" style="white-space:nowrap">'+pl(x.cotas,'cota','cotas')+' · '+pl(x.pessoas,'pessoa','pessoas')+'</span></div><div class="meta"><i style="width:'+Math.max(4,Math.round(100*x.cotas/topo))+'%"></i></div><span class="vl">'+brl(v)+'</span></li>'}).join('');
  }
  if(!setoresOk&&est.listaSetores){setoresOk=true;$('setor').innerHTML=opSetores(est.listaSetores,'',CFG.setorFora);$('euSetor').innerHTML=opSetores(est.listaSetores,eu?eu.setor:'',CFG.setorFora)}
- mostra('cardJogos',js.length>0&&pg&&!sor);
- if(js.length)$('jogosLista').innerHTML=js.map(function(j){return '<li><span class="note">Jogo '+j.n+'</span><div class="bolas">'+bolas(j.d)+'</div></li>'}).join('');
+ mostra('cardJogos',js.length>0&&pg&&!sor);$('jogosSub').textContent=st.registradoEm?'Números registrados na lotérica.':'Números escolhidos. Falta registrar na lotérica.';
+ if(js.length)$('jogosLista').innerHTML=js.map(function(j){return '<li><span class="note">Jogo '+j.n+'</span><div class="bolas'+(j.d.length<=10?' lin':'')+'">'+bolas(j.d)+'</div></li>'}).join('');
  pintaEu();relogio();pintaMax();
 }
 function pintaEu(){
@@ -794,7 +795,7 @@ function relogio(){
  if(cf.ver){
   mostra('cfRel',cf.rel);mostra('cfJogos',cf.jogos);$('cfRot').textContent=cf.rot;$('cfTxt').textContent=cf.txt;
   if(cf.rel){var sg=Math.max(0,Math.floor((alvo-Date.now())/1000));$('cfD').textContent=Math.floor(sg/86400);$('cfH').textContent=d2(Math.floor(sg%86400/3600));$('cfM').textContent=d2(Math.floor(sg%3600/60));$('cfS').textContent=d2(sg%60)}
-  if(cf.jogos){var kj=JSON.stringify(st.jogos);if(kj!==cfKey){cfKey=kj;$('cfJogos').innerHTML=(st.jogos||[]).map(function(j,i){return j?'<li><span class="note">Jogo '+(i+1)+'</span><div class="bolas">'+bolas(j)+'</div></li>':''}).join('')}}
+  if(cf.jogos){var kj=JSON.stringify(st.jogos);if(kj!==cfKey){cfKey=kj;$('cfJogos').innerHTML=(st.jogos||[]).map(function(j,i){return j?'<li><span class="note">Jogo '+(i+1)+'</span><div class="bolas'+(j.length<=10?' lin':'')+'">'+bolas(j)+'</div></li>':''}).join('')}}
  }
  if(est&&pg&&!st.sorteio)$('chip').textContent={pagando:'Pagamento aberto',fechado:'Pagamento encerrado',numeros:'Números escolhidos',feito:'Bolão feito'}[et]||'Pagamento aberto';
  // quando a etapa muda sozinha (o prazo venceu com a página aberta), refaz o perfil
