@@ -553,7 +553,7 @@ function pintaEstado(){
  if(!est)return;
  var st=est.site||{},sor=st.sorteio,pg=est.fase==='pagamento',ps=est.participantes,tot=est.totalCotas,pagos=ps.filter(function(p){return p.pago}).length;
  $('nPess').textContent=ps.length;$('nCot').textContent=tot;
- $('vCota').textContent=pg?brl(est.valorCota):'a definir';
+ $('vCota').textContent=pg?brl(st.cotaAcerto>0?st.cotaAcerto:est.valorCota):'a definir';
  $('tLim').textContent=pg?'cotas fechadas':'até '+est.maxCotas+' cotas';
  $('barI').style.width=(pg?(ps.length?Math.round(100*pagos/ps.length):0):Math.min(100,Math.round(100*tot/est.maxCotas)))+'%';
  $('chip').textContent=sor?'Sorteio realizado':pg?'Pagamento aberto':'Inscrições abertas';$('chip').className='chip'+(pg?' pg':'');
@@ -696,7 +696,7 @@ function pintaEu(){
  mostra('boxDevol',!!dv);
  if(dv){$('devolTxt').textContent='A cota ficou em '+brl(dv.cota)+' e você pagou '+brl(dv.pago)+'. Você tem '+brl(dv.valor)+' para receber de volta. Mande uma mensagem para o organizador para combinar a devolução.';$('bDevolWa').href='https://wa.me/'+eu.whatsapp+'?text='+encodeURIComponent('Oi! Sou '+eu.nome+', do '+CFG.titulo+'. Tenho '+brl(dv.valor)+' para receber de volta.')}
  if(epg&&!pago){
-  $('euValor').textContent=brl(eu.valor);$('euDet').textContent=eu.cotas+' × '+brl(eu.valorCota)+' · '+desc(eu.plano);
+  $('euValor').textContent=brl(eu.valor);$('euDet').textContent=eu.cotas+' × '+brl(eu.valorCota)+' · '+desc(eu.plano)+(st.cotaAcerto>0&&eu.valorCota>st.cotaAcerto+0.004?'. A cota do bolão ficou em '+brl(st.cotaAcerto)+': quem paga agora paga '+brl(eu.valorCota)+' por cota e recebe '+brl(Math.round((eu.valorCota-st.cotaAcerto)*100)/100)+' por cota de volta do organizador no acerto final.':'');
   mostra('pixArea',!!eu.pix);$('pixErro').textContent=eu.pix?'':(eu.pixErro||'');
   if(eu.pix&&$('pixCode').textContent!==eu.pix){$('pixCode').textContent=eu.pix;qr($('pixQr'),eu.pix)}
   mostra('pulso',!!eu.auto&&!!eu.pix);
